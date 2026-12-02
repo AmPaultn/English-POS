@@ -116,7 +116,7 @@ export function CashCountDialog({
   const firestore = useFirestore();
   const { user } = useUser();
   const { toast } = useToast();
-  const { settings: landingSettings } = useLandingSettings();
+  const { content: landingSettings } = useLandingSettings();
   const { checkpoints, saveCheckpoints } = useCashboxCheckpoints();
 
   const [activeTab, setActiveTab] = useState<'count' | 'history' | 'schedule'>(initialTab);
@@ -153,11 +153,11 @@ export function CashCountDialog({
   const { data: recentSessions, isLoading: isLoadingSessions } =
     useCollection<CashboxSession>(sessionsQuery);
 
-  // Build dynamic list of spaces (Default cash boxes + Settings Space Types + previously used spaces)
+  // Build dynamic list of cash desks
   const availableSpaces = useMemo(() => {
     const set = new Set<string>(DEFAULT_SPACES);
     (landingSettings?.spaces || []).forEach((s) => {
-      if (s.name?.trim()) set.add(s.name.trim());
+      if (s.title?.trim()) set.add(s.title.trim());
     });
     (recentSessions || []).forEach((sess) => {
       if (sess.spaceName?.trim()) set.add(sess.spaceName.trim());

@@ -5,9 +5,9 @@ export default function manifest(): MetadataRoute.Manifest {
   const shortName = APP_CONFIG.business.name.split(' ')[0] || 'Portal';
 
   return {
-    name: `${APP_CONFIG.business.name} — Client Portal`,
+    name: `${APP_CONFIG.business.name} — Student Portal`,
     short_name: `${shortName} Portal`,
-    description: `${APP_CONFIG.business.tagline} Access your membership pass, book rooms, manage printing, and get Wi-Fi access.`,
+    description: `${APP_CONFIG.business.tagline} View your classes, coaching schedule, attendance progress, and assignments.`,
     start_url: '/portal',
     scope: '/',
     display: 'standalone',

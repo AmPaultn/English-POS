@@ -121,10 +121,10 @@ export function InstallAppButton({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Smartphone className="h-5 w-5 text-primary" />
-              Install Client Portal App
+              Install Student Portal App
             </DialogTitle>
             <DialogDescription>
-              Add the Client Portal to your device for instant 1-tap access, full-screen view, and fast check-in barcode loading.
+              Add the Student Portal to your device for instant 1-tap access to class schedules, attendance tracking, and assignments.
             </DialogDescription>
           </DialogHeader>
 

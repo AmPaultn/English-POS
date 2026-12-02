@@ -387,7 +387,7 @@ const ReportsPage = () => {
           }
         } else {
           // Fallback for sales without cart items (e.g. manual / legacy sales)
-          const desc = sale.description?.trim() || 'Services Coworking / Ventes au comptoir';
+          const desc = sale.description?.trim() || 'Center Services / Front Desk Sale';
           const matchedProduct =
             productByName.get(desc.toLowerCase()) ||
             (products ?? []).find((p) => desc.toLowerCase().includes(p.name.toLowerCase()));

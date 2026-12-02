@@ -20,16 +20,20 @@ export interface Member {
   walletObjectId?: string;
   loyaltyPoints?: number;
   remainingPasses?: number;
-  roomAssignment?: 'open_space' | 'focus_room' | string;
+  roomAssignment?: string;
   checkedInAt?: string;
-  wifiCode?: string;
-  wifiAuthorizedMacs?: {
-    mac: string;
-    authorizedAt: string;
-    expiresAt: string;
-    ssid?: string;
-  }[];
+  // English Center student profile fields
+  currentLevel?: string;
+  dateOfBirth?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  goals?: string;
+  notes?: string;
+  studentStatus?: 'active' | 'lead' | 'inactive' | 'graduated';
+  role?: 'student' | 'member';
 }
+
+export type Student = Member;
 
 export interface Product {
   id: string;
@@ -37,18 +41,16 @@ export interface Product {
   price: number;
   level: string;
   type: string;
+  category?: string;
+  defaultSessions?: number;
+  sessionDurationMinutes?: number;
   description?: string;
   customFeatures?: string[];
-  includedBoothHoursPerDay?: number;
-  includedMeetingRoomHoursPerWeek?: number;
-  includedConferenceRoomHoursPerPass?: number;
-  hasWorkstation?: boolean;
   isActive?: boolean;
   isPublic?: boolean;
   passCount?: number;
   validityDays?: number;
   durationHours?: number;
-  defaultDeskAreaId?: string;
   trackStock?: boolean;
   stockCount?: number;
 }
@@ -95,7 +97,6 @@ export interface Sale {
   promoDiscountLabel?: string;
   timbreFiscal?: number;
   memberEmail?: string;
-  wifiCode?: string;
 }
 
 export interface CashboxTransaction {
@@ -106,10 +107,6 @@ export interface CashboxTransaction {
     userId: string;
     timestamp: any;
     migrated?: boolean;
-}
-
-export interface WalletPass {
-    passUrl: string;
 }
 
 export interface InvoiceItem {
@@ -147,34 +144,6 @@ export interface Invoice {
   notes?: string;
   // Conversion from Quote / Devis
   convertedFromQuoteId?: string;
-  // El Fatoora (TTN) Submission
-  fatooraStatus?: 'not_submitted' | 'pending' | 'submitted' | 'validated' | 'rejected';
-  fatooraSubmissionId?: string;
-  fatooraReference?: string;
-  fatooraSubmittedAt?: string;
-  fatooraErrors?: string[];
-  // DigiGo (TunTrust) Electronic Signature
-  digigoStatus?: 'not_signed' | 'pending' | 'signed' | 'failed';
-  digigoSignedAt?: string;
-  digigoSignerName?: string;
-  digigoSignerEmail?: string;
-  digigoCertSerial?: string;
-  digigoSignatureValue?: string;
-  digigoHash?: string;
-  digigoTimestamp?: string;
-  digigoTxId?: string;
-}
-
-export interface DigiGoConfig {
-  clientId: string;
-  clientSecret: string;
-  environment: 'sandbox' | 'production';
-  signatoryEmail: string;
-  signatoryName: string;
-  signatoryCin: string;
-  signatoryPhone: string;
-  redirectUri?: string;
-  autoSignOnCreation?: boolean;
 }
 
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'converted' | 'expired';
@@ -215,8 +184,10 @@ export interface Quote {
 export const TransactionCategories = [
   'Sales', 'Asset', 'Rent', 'Utilities', 'Salaries', 'Marketing', 'Office Supplies', 
   'Food & Snacks', 'Bank Fees', 'Repairs & Maintenance', 'Other Expense', 'Transfer', 
-  'Owner Contribution', 'Owner Draw', 'Membership Revenue', 'Day Pass & Walk-in Revenue', 
-  'Product & Extra Sales', 'Invoiced Revenue', 'Government Taxes', 'Social Charges (CNSS)'
+  'Owner Contribution', 'Owner Draw', 'Tuition Revenue', 'Coaching Revenue', 'Materials & Exam Fees',
+  'Teacher Salaries', 'Teaching Materials',
+  'Membership Revenue', 'Day Pass & Walk-in Revenue', 'Product & Extra Sales', 'Invoiced Revenue',
+  'Government Taxes', 'Social Charges (CNSS)'
 ] as const;
 
 export type TransactionCategory = typeof TransactionCategories[number];
@@ -253,21 +224,8 @@ export interface BankStatement {
   status: 'open' | 'closed';
 }
 
-export type ResourceType = 'office' | 'conference' | 'meeting' | 'booth' | string;
-
-export interface ResourceTypeConfig {
-  id: string;                         // e.g. 'office', 'meeting', 'conference', 'booth', or custom slug
-  label: string;                      // e.g. 'Private Office', 'Meeting Room (Small)', 'Podcast Studio'
-  quotaCategory?: 'booth' | 'meeting' | 'conference' | 'none'; // Optional quota pool mapping
-}
-
-export interface DeskAreaConfig {
-  id: string;                         // e.g. 'open_space', 'focus_room', or custom slug
-  name: string;                       // e.g. 'Open Space', 'Focus Room', 'Terrace Zone'
-  subtitle: string;                   // e.g. 'General Area', 'Quiet Area', 'Outdoor Seating'
-  capacity: number;                   // Number of physical desks in this zone
-  color?: string;                     // 'blue' | 'purple' | 'emerald' | 'amber' | 'rose' | 'cyan'
-}
+export type ClassroomType = 'classroom' | 'coaching_room' | 'lab' | 'online' | string;
+export type ResourceType = ClassroomType;
 
 export interface Resource {
   id: string;
@@ -277,39 +235,149 @@ export interface Resource {
   capacity: number;
   color?: string;
   isPublic?: boolean;
-}
-
-export interface Reservation {
-  id: string;
-  resourceId: string;
-  memberId: string;
-  startTime: any; 
-  endTime: any;
-  status: 'active' | 'completed' | 'cancelled' | 'billed' | 'pending';
-  totalPrice: number;
-  invoiceId?: string;
-  guestName?: string;
-  guestPhone?: string;
-  guestEmail?: string;
-}
-
-export interface PrintJob {
-  id: string;
-  memberId: string;
-  memberName: string;
-  fileName: string;
-  fileUrl: string;
+  equipment?: string[];
   notes?: string;
-  status: 'pending' | 'printed' | 'cancelled';
-  createdAt: any;
-  pageCount?: number;
+}
+
+// --- ENGLISH CENTER ACADEMICS: COURSES, COACHING, ENROLLMENTS, ATTENDANCE & ASSIGNMENTS ---
+
+export type CourseType = 'group' | 'coaching';
+export type CourseBillingModel = 'full_course' | 'monthly' | 'per_session';
+export type CourseStatus = 'draft' | 'active' | 'completed' | 'cancelled';
+
+export interface CourseScheduleSlot {
+  dayOfWeek: number; // 0 = Sunday ... 6 = Saturday
+  startTime: string; // "HH:mm"
+  endTime: string;   // "HH:mm"
+}
+
+export interface Course {
+  id: string;
+  title: string;
+  code?: string;
+  type: CourseType;                 // 'group' (class cohort) | 'coaching' (1-on-1 individual)
+  level: string;                    // e.g. 'Intermediate (B1)', 'IELTS Prep', 'Custom Coaching'
+  description?: string;
+  teacherId?: string;
+  teacherName?: string;
+  classroomId?: string;
+  classroomName?: string;
+  startDate: string;                // YYYY-MM-DD
+  endDate?: string;                 // YYYY-MM-DD
+  totalSessions: number;            // Planned number of classes / coaching days
+  sessionDurationMinutes: number;   // e.g. 60, 90, 120 (customizable per course)
+  schedule: CourseScheduleSlot[];   // Weekly recurring slots (empty if flexible)
+  isFlexibleSchedule?: boolean;     // Useful for 1-on-1 coaching by appointment
+  maxStudents: number;              // 1 for coaching, configurable for group classes
+  tuitionFee: number;
+  billingModel: CourseBillingModel;
+  status: CourseStatus;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type EnrollmentPaymentStatus = 'unpaid' | 'partial' | 'paid';
+export type EnrollmentStatus = 'active' | 'completed' | 'paused' | 'dropped';
+
+export interface Enrollment {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentEmail?: string;
+  studentPhone?: string;
+  courseId: string;
+  courseTitle: string;
+  courseType: CourseType;
+  courseLevel?: string;
+  teacherId?: string;
+  teacherName?: string;
+  // Customizable dates & length per enrollment (supports custom 1-on-1 coaching durations)
+  startDate: string;                // YYYY-MM-DD
+  endDate?: string;                 // YYYY-MM-DD
+  plannedSessions: number;
+  sessionDurationMinutes?: number;
+  // Attendance counters (maintained atomically when saving attendance sessions)
+  sessionsAttended: number;
+  sessionsAbsent: number;
+  sessionsLate: number;
+  sessionsExcused: number;
+  // Tuition billing
+  tuitionFee: number;
+  amountPaid: number;
+  paymentStatus: EnrollmentPaymentStatus;
+  status: EnrollmentStatus;
+  notes?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
+
+export interface AttendanceEntry {
+  studentId: string;
+  studentName: string;
+  enrollmentId: string;
+  status: AttendanceStatus;
+  note?: string;
+}
+
+export interface AttendanceSession {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  courseType: CourseType;
+  date: string;                     // YYYY-MM-DD
+  topic?: string;
+  notes?: string;
+  recordedById?: string;
+  recordedByName?: string;
+  entries: AttendanceEntry[];
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface Assignment {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  teacherId?: string;
+  teacherName?: string;
+  title: string;
+  instructions: string;
+  dueDate?: string;                 // YYYY-MM-DD
+  attachmentUrl?: string;
+  status: 'draft' | 'published' | 'closed';
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  assignmentId: string;
+  courseId: string;
+  studentId: string;
+  studentName: string;
+  responseText?: string;
+  attachmentUrl?: string;
+  status: 'submitted' | 'reviewed';
+  grade?: string;
+  feedback?: string;
+  submittedAt?: any;
+  reviewedAt?: any;
 }
 
 export interface Staff {
   id: string;
   name: string;
   pinCode: string;
-  role: 'admin' | 'staff';
+  role: 'admin' | 'teacher' | 'staff';
+  email?: string;
+  phone?: string;
+  authUid?: string;
+  specialties?: string[];
+  levels?: string[];
+  bio?: string;
+  rateType?: 'hourly' | 'per_session' | 'monthly';
   hourlyRate: number;
   vacationBalance: number; // days
   sickBalance: number;     // days
@@ -494,29 +562,6 @@ export interface Expense {
   createdAt: any;
 }
 
-// --- ACCESS CONTROL (HikVision Integration) ---
-export interface AccessCard {
-  id: string;
-  cardNumber: string;     // NFC/RFID card UID from door station
-  memberId: string;       // Linked member document ID
-  memberName: string;     // Denormalized for display
-  isActive: boolean;
-  registeredAt: any;
-  lastUsedAt?: any;
-}
-
-export interface AccessLogEntry {
-  id: string;
-  cardNumber?: string;
-  memberId?: string;
-  memberName?: string;
-  action: 'unlock' | 'deny' | 'manual_unlock' | 'manual_lock' | 'always_open' | 'lockdown';
-  source: 'card_swipe' | 'dashboard' | 'api';
-  timestamp: any;
-  success: boolean;
-  reason?: string;        // e.g. "pass_expired", "card_not_found"
-}
-
 // --- CASHBOX REGISTER & CHECKPOINTS ---
 export type CashboxCheckpointType = 'opening' | 'midday' | 'evening' | 'adhoc';
 
@@ -650,110 +695,4 @@ export interface Budget {
   amount: number;
   month: string;                     // 'YYYY-MM'
   year?: number;
-}
-
-export interface ElFatooraAccount {
-  id: string;
-  mode: 'EDI_SOAP' | 'EDI_SFTP';
-  username?: string;
-  password?: string;
-  endpointUrl?: string;
-  createdAt?: any;
-}
-
-export interface ElFatooraSignatory {
-  id: string;
-  nom: string;
-  prenom: string;
-  cin: string;
-  email: string;
-  certSerialHex?: string;
-  certSerialDec?: string;
-  certValidFrom?: string;
-  certValidTo?: string;
-  status?: 'active' | 'pending' | 'expired';
-}
-
-export interface ElFatooraConfig {
-  dossierRef: string;
-  legalName: string;
-  matriculeFiscal: string;
-  erpClientId?: string;
-  modeConnexion: 'EDI';
-  ediChannel: 'SOAP' | 'SFTP';
-  publicIp?: string;
-  accountCount?: number;
-  environment: 'preprod' | 'production';
-
-  signatoryNom: string;
-  signatoryPrenom: string;
-  signatoryCin: string;
-  signatoryPhone: string;
-  signatoryEmail: string;
-
-  certSerialHex?: string;
-  certSerialDec?: string;
-  certValidFrom?: string;
-  certValidTo?: string;
-  certIssuer?: string;
-  hasCertificateFile?: boolean;
-  certificateFileName?: string;
-
-  accounts: ElFatooraAccount[];
-  signatories: ElFatooraSignatory[];
-
-  status: 'draft' | 'demande_validee' | 'preprod_ready' | 'production_active';
-  updatedAt?: any;
-}
-
-// --- TP-LINK OMADA OC300 WI-FI PORTAL ---
-export type OmadaAuthMode = 'openapi' | 'hotspot_operator';
-export type OmadaTimeUnit = 'seconds' | 'milliseconds' | 'microseconds';
-
-export interface OmadaConfig {
-  isEnabled: boolean;
-  authMode: OmadaAuthMode;
-  controllerUrl: string;           // e.g. https://euw1-omada-northbound.tplinkcloud.com or https://wifi.domain.com
-  omadacId: string;
-  siteId: string;
-  ssidName: string;
-  defaultDeviceLimit: number;
-  speedLimitKbps: number;          // 0 = unlimited
-  proSpeedLimitKbps: number;       // 0 = unlimited
-  requireCheckedIn: boolean;
-  revokeOnCheckout: boolean;
-  allowSelfSignedSsl: boolean;
-  v2TimeUnit: OmadaTimeUnit;
-  fallbackRedirectUrl?: string;
-  welcomeTitle?: string;
-  supportPhone?: string;
-  // Non-secret preview/status flags
-  hasCredentials?: boolean;
-  updatedAt?: any;
-}
-
-export interface OmadaSecureConfig {
-  clientId?: string;
-  clientSecret?: string;
-  operatorUsername?: string;
-  operatorPassword?: string;
-  updatedAt?: any;
-}
-
-export interface WifiPortalLog {
-  id?: string;
-  timestamp: any;
-  status: 'success' | 'failure' | 'revoked';
-  identifier?: string;
-  clientMac?: string;
-  apMac?: string;
-  gatewayMac?: string;
-  ssid?: string;
-  authorizeHours?: number;
-  speedLimitKbps?: number;
-  memberId?: string;
-  memberName?: string;
-  passType?: string;
-  reason?: string;
-  message?: string;
 }

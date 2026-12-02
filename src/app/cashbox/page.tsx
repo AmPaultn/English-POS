@@ -19,8 +19,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Banknote, ShoppingCart, Users, Clock, X, LogOut, Search, Maximize, Minimize, Loader2, UserX, Calendar, Coffee, Package, Ticket, AlertTriangle, Printer, Camera, Sparkles, Landmark, Puzzle, CalendarDays, CalendarRange, CreditCard, MapPin, Sun, Moon, Settings2, Tag, Percent } from 'lucide-react';
-import { APP_CONFIG } from '@/lib/app-config';
+import { Banknote, ShoppingCart, Users, Clock, X, LogOut, Search, Maximize, Minimize, Loader2, UserX, Calendar, Printer, Camera, Sparkles, Landmark, Sun, Moon, Settings2, Tag, Percent } from 'lucide-react';
+import { formatMoney } from '@/lib/app-config';
+import { useBusinessSettings } from '@/lib/use-business-settings';
 import type { Product, SaleItem, Member, Sale } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -28,33 +29,29 @@ import { Badge } from '@/components/ui/badge';
 import { useSale } from '@/hooks/useSale';
 import { useCollection } from '@/firebase';
 import { useFirestore, useUser } from '@/firebase';
-import { collection, query, doc, getDoc, where, limit, updateDoc, increment } from 'firebase/firestore';
+import { collection, query, doc, getDoc } from 'firebase/firestore';
 import { useMemoFirebase } from '@/firebase';
 import { SelectCustomerDialog } from '@/components/cashbox/select-customer-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { PrintReceiptDialog } from '@/components/cashbox/print-receipt-dialog';
 import { CashCountDialog } from '@/components/cashbox/cash-count-dialog';
 import { ZReportDialog } from '@/components/cashbox/z-report-dialog';
-import { BarcodeScanner } from '@/components/check-in/barcode-scanner';
+import { BarcodeScanner } from '@/components/cashbox/barcode-scanner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import type { CashboxSession, CashboxCheckpointType, Transaction } from '@/lib/types';
 import { startOfDay, endOfDay } from 'date-fns';
 import { useCashboxCheckpoints, formatCheckpointTime12h, timeToDecimalHours } from '@/lib/use-cashbox-checkpoints';
-import { useDeskAreas } from '@/lib/use-desk-areas';
-
 
 const getProductStyle = (product: Product) => {
     const styles: { [key: string]: { bg: string, border: string, text: string } } = {
-      "Day Pass":       { bg: "bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50",   border: "border-l-blue-500",   text: "text-blue-700 dark:text-blue-300" },
-      "Week Pass":      { bg: "bg-sky-50 hover:bg-sky-100 dark:bg-sky-900/30 dark:hover:bg-sky-900/50",       border: "border-l-sky-500",    text: "text-sky-700 dark:text-sky-300" },
-      "Two Week Pass":  { bg: "bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-900/30 dark:hover:bg-cyan-900/50",   border: "border-l-cyan-500",   text: "text-cyan-700 dark:text-cyan-300" },
-      "Month Pass":     { bg: "bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/30 dark:hover:bg-purple-900/50", border: "border-l-purple-500", text: "text-purple-700 dark:text-purple-300" },
-      "Flex Pass":      { bg: "bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:hover:bg-indigo-900/50", border: "border-l-indigo-500", text: "text-indigo-700 dark:text-indigo-300" },
-      "Add-on":         { bg: "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50", border: "border-l-emerald-500", text: "text-emerald-700 dark:text-emerald-300" },
-      "Extras":         { bg: "bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/30 dark:hover:bg-amber-900/50", border: "border-l-amber-500", text: "text-amber-700 dark:text-amber-300" },
-      "Other":          { bg: "bg-gray-50 hover:bg-gray-100 dark:bg-gray-900/30 dark:hover:bg-gray-900/50",   border: "border-l-gray-400",   text: "text-gray-700 dark:text-gray-300" },
+      "Group Course":         { bg: "bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50",       border: "border-l-blue-500",    text: "text-blue-700 dark:text-blue-300" },
+      "1-on-1 Coaching":      { bg: "bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/30 dark:hover:bg-purple-900/50", border: "border-l-purple-500", text: "text-purple-700 dark:text-purple-300" },
+      "Textbook / Materials": { bg: "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50", border: "border-l-emerald-500", text: "text-emerald-700 dark:text-emerald-300" },
+      "Exam Fee":             { bg: "bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/30 dark:hover:bg-amber-900/50",   border: "border-l-amber-500",   text: "text-amber-700 dark:text-amber-300" },
+      "Registration Fee":     { bg: "bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-900/30 dark:hover:bg-cyan-900/50",       border: "border-l-cyan-500",    text: "text-cyan-700 dark:text-cyan-300" },
+      "Other":                { bg: "bg-gray-50 hover:bg-gray-100 dark:bg-gray-900/30 dark:hover:bg-gray-900/50",       border: "border-l-gray-400",    text: "text-gray-700 dark:text-gray-300" },
     };
     const key = product.type || "Other";
     return styles[key] || styles["Other"];
@@ -104,9 +101,10 @@ function ProductSkeletonGrid() {
     );
 }
 
-const tierOrder = ['Day Pass', 'Week Pass', 'Two Week Pass', 'Month Pass', 'Flex Pass', 'Add-on', 'Extras', 'Other'];
+const tierOrder = ['Group Course', '1-on-1 Coaching', 'Textbook / Materials', 'Exam Fee', 'Registration Fee', 'Other'];
 
 export default function CashboxPage() {
+  const { config: businessConfig } = useBusinessSettings();
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -128,11 +126,9 @@ export default function CashboxPage() {
   const [isCheckoutDialogOpen, setIsCheckoutDialogOpen] = useState(false);
   const [shouldPrint, setShouldPrint] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [pendingRoomAssignment, setPendingRoomAssignment] = useState<string | null>(null);
 
   // --- CASH CHECK & CLOSEOUT STATE ---
   const { checkpoints } = useCashboxCheckpoints();
-  const { deskAreas, promptAfterCheckout, getDeskAreaName } = useDeskAreas();
   const [isCashCountOpen, setIsCashCountOpen] = useState(false);
   const [cashCountInitialTab, setCashCountInitialTab] = useState<'count' | 'history' | 'schedule'>('count');
   const [selectedCheckpoint, setSelectedCheckpoint] = useState<CashboxCheckpointType>('evening');
@@ -270,11 +266,11 @@ export default function CashboxPage() {
   }, []);
 
   const handleAddToCart = (product: Product) => {
-    if (product.type === 'Month Pass' && !selectedMember) {
+    if ((product.type === 'Group Course' || product.type === '1-on-1 Coaching') && !selectedMember) {
         toast({
             variant: "destructive",
-            title: "Customer Required",
-            description: "Please select a customer before adding a month pass.",
+            title: "Student Required",
+            description: "Please select a student before billing a course or coaching fee.",
         });
         setIsCustomerDialogOpen(true);
         return;
@@ -370,7 +366,7 @@ export default function CashboxPage() {
       return;
     }
     if (promoType === 'amount' && val > subtotal) {
-      toast({ variant: 'destructive', title: 'Invalid Discount', description: `Discount cannot exceed subtotal (${subtotal.toFixed(2)} ${APP_CONFIG.currency.symbol}).` });
+      toast({ variant: 'destructive', title: 'Invalid Discount', description: `Discount cannot exceed subtotal (${formatMoney(subtotal, businessConfig)}).` });
       return;
     }
     setAppliedPromo({
@@ -435,10 +431,7 @@ export default function CashboxPage() {
         saleData.phone = selectedMember.phone;
       }
     } else {
-      const containsDayPass = cart.some(item => products?.find(p => p.id === item.productId)?.type === 'Day Pass');
-      if (containsDayPass) {
-        saleData.memberName = 'Day Client';
-      }
+      saleData.memberName = 'Walk-in Student';
     }
 
     const createdSale = await createSale(saleData as Omit<Sale, 'id' | 'timestamp'>, cart);
@@ -448,29 +441,6 @@ export default function CashboxPage() {
             setLastSale(createdSale);
             setLastCart(cart);
             setIsReceiptDialogOpen(true);
-        }
-
-        // Check if the sale contained a day pass — if so, assign linked space automatically or prompt
-        const matchedDayPassProduct = cart
-          .map(item => products?.find(p => p.id === item.productId))
-          .find(p => p?.type === 'Day Pass');
-
-        if (matchedDayPassProduct && createdSale.memberId) {
-            if (matchedDayPassProduct.defaultDeskAreaId) {
-                toast({
-                    title: 'Auto-Assigned to Space',
-                    description: `${matchedDayPassProduct.name} automatically assigned to ${getDeskAreaName(matchedDayPassProduct.defaultDeskAreaId)}.`,
-                });
-            } else if (!promptAfterCheckout || deskAreas.length <= 1) {
-                const defaultAreaId = deskAreas[0]?.id || 'open_space';
-                if (firestore) {
-                    updateDoc(doc(firestore, 'members', createdSale.memberId), {
-                        roomAssignment: defaultAreaId,
-                    }).catch(() => {});
-                }
-            } else {
-                setPendingRoomAssignment(createdSale.memberId);
-            }
         }
 
         if (selectedMember && firestore) {
@@ -498,19 +468,6 @@ export default function CashboxPage() {
     setRedeemAmount(0);
   }
 
-  const handleRoomAssignment = async (room: string) => {
-      if (!firestore || !pendingRoomAssignment) return;
-      try {
-          const memberRef = doc(firestore, 'members', pendingRoomAssignment);
-          await updateDoc(memberRef, { roomAssignment: room });
-          toast({ title: 'Desk Assigned', description: `Customer assigned to ${getDeskAreaName(room)}.` });
-      } catch (e: any) {
-          toast({ variant: 'destructive', title: 'Error', description: e.message });
-      } finally {
-          setPendingRoomAssignment(null);
-      }
-  };
-
   const handleBarcodeScanned = async (barcode: string) => {
     setIsScannerOpen(false);
     if (!firestore) return;
@@ -521,51 +478,13 @@ export default function CashboxPage() {
         if (memberSnap.exists()) {
             const memberData = { id: memberSnap.id, ...memberSnap.data() } as Member;
             setSelectedMember(memberData);
-            toast({ title: 'Member Selected', description: `${memberData.name} has been selected for this sale.` });
+            toast({ title: 'Student Selected', description: `${memberData.name} has been selected for this sale.` });
         } else {
-            toast({ variant: 'destructive', title: 'Error', description: 'Member not found.' });
+            toast({ variant: 'destructive', title: 'Error', description: 'Student not found.' });
         }
     } catch (error: any) {
         toast({ variant: 'destructive', title: 'Error', description: error.message });
     }
-  };
-
-  const handleManualCheckIn = async () => {
-      if (!selectedMember || !firestore) return;
-      
-      let checkInUpdate: any = { 
-          isCheckedIn: true,
-          checkInTime: new Date().toISOString()
-      };
-
-      const isFlexPass = selectedMember.passType?.toLowerCase().includes('flex') || 
-                        selectedMember.passType?.toLowerCase().includes('pack') ||
-                        selectedMember.remainingPasses !== undefined;
-
-      if (isFlexPass) {
-          if ((selectedMember.remainingPasses || 0) <= 0) {
-              toast({ variant: 'destructive', title: 'No Passes Remaining', description: `${selectedMember.name} has used all their passes.` });
-              return;
-          }
-          checkInUpdate.remainingPasses = increment(-1);
-      }
-      
-      try {
-          await updateDoc(doc(firestore, 'members', selectedMember.id), checkInUpdate);
-          toast({ 
-              title: 'Check-in Successful', 
-              description: `${selectedMember.name} has been manually checked in.${isFlexPass ? ` (${(selectedMember.remainingPasses || 0) - 1} left)` : ''}` 
-          });
-          
-          // Update local state to reflect the change
-          const memberRef = doc(firestore, 'members', selectedMember.id);
-          const memberSnap = await getDoc(memberRef);
-          if (memberSnap.exists()) {
-               setSelectedMember({ id: memberSnap.id, ...memberSnap.data() } as Member);
-          }
-      } catch (e: any) {
-          toast({ variant: 'destructive', title: 'Error', description: e.message });
-      }
   };
 
 
@@ -594,7 +513,7 @@ export default function CashboxPage() {
       {/* Main POS Section */}
       <main className="flex-1 flex flex-col">
         <header className="flex items-center justify-between p-4 border-b bg-background shadow-sm">
-           <h1 className="text-xl font-bold text-primary">Point of Sale</h1>
+           <h1 className="text-xl font-bold text-primary">Tuition &amp; Fee POS</h1>
            <div className="relative w-full max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input placeholder="Search products..." className="pl-10" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
@@ -744,8 +663,8 @@ export default function CashboxPage() {
                                 min="1"
                             />
                             </TableCell>
-                            <TableCell className="text-right py-2 font-semibold text-white">
-                            {(item.price * item.quantity).toFixed(2)} TND
+                            <TableCell className="text-right py-2 font-semibold">
+                            {formatMoney(item.price * item.quantity, businessConfig)}
                             </TableCell>
                             <TableCell className="py-2">
                             <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/50 hover:text-destructive" onClick={() => handleRemoveFromCart(item.productId)}>
@@ -783,7 +702,7 @@ export default function CashboxPage() {
                                     className="h-6 px-2 text-xs"
                                     onClick={() => setPromoType('amount')}
                                 >
-                                    {APP_CONFIG.currency.symbol}
+                                    {businessConfig.currency.symbol}
                                 </Button>
                             </div>
                         </div>
@@ -793,7 +712,7 @@ export default function CashboxPage() {
                                 min="0"
                                 step="any"
                                 max={promoType === 'percent' ? 100 : subtotal}
-                                placeholder={promoType === 'percent' ? 'e.g. 15%' : `e.g. 10 ${APP_CONFIG.currency.symbol}`}
+                                placeholder={promoType === 'percent' ? 'e.g. 15%' : `e.g. 10 ${businessConfig.currency.symbol}`}
                                 value={promoValueInput}
                                 onChange={(e) => setPromoValueInput(e.target.value)}
                                 className="h-9"
@@ -839,29 +758,29 @@ export default function CashboxPage() {
                     </div>
                 )}
                 <div className='space-y-1 text-sm'>
-                    <div className="flex justify-between w-full text-white">
+                    <div className="flex justify-between w-full">
                         <span>Subtotal</span>
-                        <span>{subtotal.toFixed(2)} {APP_CONFIG.currency.symbol}</span>
+                        <span>{formatMoney(subtotal, businessConfig)}</span>
                     </div>
                     {promoDiscountAmount > 0 && appliedPromo && (
                         <div className="flex justify-between w-full text-emerald-600 dark:text-emerald-400">
                             <span>
-                                Promo Discount ({appliedPromo.type === 'percent' ? `${appliedPromo.value}%` : `${appliedPromo.value.toFixed(2)} ${APP_CONFIG.currency.symbol}`}
+                                Promo Discount ({appliedPromo.type === 'percent' ? `${appliedPromo.value}%` : formatMoney(appliedPromo.value, businessConfig)}
                                 {appliedPromo.reason ? ` · ${appliedPromo.reason}` : ''})
                             </span>
-                            <span>-{promoDiscountAmount.toFixed(2)} {APP_CONFIG.currency.symbol}</span>
+                            <span>-{formatMoney(promoDiscountAmount, businessConfig)}</span>
                         </div>
                     )}
                      {effectiveLoyaltyDiscount > 0 && (
                         <div className="flex justify-between w-full text-primary">
-                            <span>Loyalty Discount</span>
-                            <span>-{effectiveLoyaltyDiscount.toFixed(2)} {APP_CONFIG.currency.symbol}</span>
+                            <span>Credit / Discount</span>
+                            <span>-{formatMoney(effectiveLoyaltyDiscount, businessConfig)}</span>
                         </div>
                     )}
                 </div>
-                <div className="flex justify-between font-semibold text-lg w-full border-t pt-2 text-white">
+                <div className="flex justify-between font-semibold text-lg w-full border-t pt-2">
                     <span>Total</span>
-                    <span>{total.toFixed(2)} {APP_CONFIG.currency.symbol}</span>
+                    <span>{formatMoney(total, businessConfig)}</span>
                 </div>
                  <Button 
                     size="lg" 
@@ -874,18 +793,18 @@ export default function CashboxPage() {
             </div>
         </div>
 
-        {/* Customer & Actions */}
+        {/* Student & Actions */}
         <div className="p-4 border-t space-y-4">
              <Card>
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                     <div className="flex items-center gap-2">
                         <Users className="h-5 w-5 text-primary" />
-                        <CardTitle className="text-base">Customer</CardTitle>
+                        <CardTitle className="text-base">Student</CardTitle>
                     </div>
                     {selectedMember && (
                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive" onClick={() => handleClientSelect(null)}>
                             <UserX className="h-4 w-4" />
-                            <span className="sr-only">Remove Customer</span>
+                            <span className="sr-only">Remove Student</span>
                         </Button>
                     )}
                 </CardHeader>
@@ -894,31 +813,14 @@ export default function CashboxPage() {
                         <div className="space-y-3">
                             <div>
                                 <div className="font-semibold">{selectedMember.name}</div>
-                                 <div className="text-xs text-muted-foreground flex items-center gap-1">
-                                    <Sparkles className="w-3 h-3 text-amber-500" />
-                                    <span>{selectedMember.loyaltyPoints?.toFixed(2) || '0.00'} points</span>
+                                <div className="text-xs text-muted-foreground flex items-center gap-2">
+                                    {selectedMember.currentLevel && <span>Level: {selectedMember.currentLevel}</span>}
+                                    <span className="flex items-center gap-1">
+                                      <Sparkles className="w-3 h-3 text-amber-500" />
+                                      {selectedMember.loyaltyPoints?.toFixed(2) || '0.00'} pts
+                                    </span>
                                 </div>
                             </div>
-                            
-                            {(selectedMember.passType?.toLowerCase().includes('flex') || selectedMember.passType?.toLowerCase().includes('pack') || selectedMember.remainingPasses !== undefined || selectedMember.passType?.toLowerCase().includes('month')) && (
-                                <div className="flex gap-2 items-center pt-2 border-t">
-                                     <div className="text-xs flex-1">
-                                        <div className="font-semibold">{selectedMember.passType}</div>
-                                        {selectedMember.remainingPasses !== undefined ? (
-                                             <div className="text-muted-foreground">{selectedMember.remainingPasses} visits left</div>
-                                        ) : (
-                                             <div className="text-muted-foreground">{selectedMember.passExpiryDate ? new Date(selectedMember.passExpiryDate as string).toLocaleDateString() : 'Active'}</div>
-                                        )}
-                                     </div>
-                                     <Button 
-                                        size="sm" 
-                                        onClick={handleManualCheckIn} 
-                                        disabled={selectedMember.isCheckedIn}
-                                     >
-                                         {selectedMember.isCheckedIn ? 'Checked In' : 'Check In'}
-                                     </Button>
-                                </div>
-                            )}
                         </div>
                     ) : (
                         <div className='grid grid-cols-2 gap-2'>
@@ -928,12 +830,12 @@ export default function CashboxPage() {
                             onOpenChange={setIsCustomerDialogOpen}
                         >
                             <Button variant="outline" className="w-full">
-                                Select Customer
+                                Select Student
                             </Button>
                         </SelectCustomerDialog>
                         <Button variant="outline" onClick={() => setIsScannerOpen(true)} className="w-full">
                             <Camera className="mr-2 h-4 w-4" />
-                            Scan Member
+                            Scan ID
                         </Button>
                         </div>
                     )}
@@ -1109,10 +1011,10 @@ export default function CashboxPage() {
         <DialogHeader>
           <DialogTitle>Complete Sale</DialogTitle>
           <DialogDescription>
-            Total due: <span className="font-bold text-foreground">{total.toFixed(2)} {APP_CONFIG.currency.symbol}</span>
+            Total due: <span className="font-bold text-foreground">{formatMoney(total, businessConfig)}</span>
             {totalDiscount > 0 && (
               <span className="ml-2 text-xs text-emerald-600 dark:text-emerald-400">
-                (saved {totalDiscount.toFixed(2)} {APP_CONFIG.currency.symbol})
+                (saved {formatMoney(totalDiscount, businessConfig)})
               </span>
             )}
             . Please select a payment method.
@@ -1137,42 +1039,6 @@ export default function CashboxPage() {
             </div>
             <Button variant="secondary" onClick={() => setIsCheckoutDialogOpen(false)}>Cancel</Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    <Dialog open={!!pendingRoomAssignment} onOpenChange={(o) => !o && setPendingRoomAssignment(null)}>
-      <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-              <DialogTitle>Select Desk Location</DialogTitle>
-              <DialogDescription>
-                  Where would the customer like to sit?
-              </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 py-4">
-              {deskAreas.map((area, idx) => (
-                  <Button
-                      key={area.id}
-                      variant="outline"
-                      className="h-24 flex flex-col gap-1.5 border-2 hover:border-primary hover:bg-primary/5"
-                      onClick={() => handleRoomAssignment(area.id)}
-                  >
-                      <MapPin className={cn("w-5 h-5", idx % 2 === 0 ? "text-blue-500" : "text-purple-500")} />
-                      <span className="text-base font-bold truncate max-w-full">{area.name}</span>
-                      <span className="text-[10px] text-muted-foreground uppercase tracking-widest truncate max-w-full">
-                          {area.subtitle || `${area.capacity} Desks`}
-                      </span>
-                  </Button>
-              ))}
-          </div>
-          <DialogFooter className="flex items-center justify-between sm:justify-between">
-              <a
-                  href="/settings#space-capacity"
-                  className="text-xs text-primary hover:underline flex items-center gap-1"
-              >
-                  <Settings2 className="h-3.5 w-3.5" />
-                  Edit Desk Areas in Settings
-              </a>
-              <Button variant="ghost" onClick={() => setPendingRoomAssignment(null)}>Skip</Button>
-          </DialogFooter>
       </DialogContent>
     </Dialog>
     </>

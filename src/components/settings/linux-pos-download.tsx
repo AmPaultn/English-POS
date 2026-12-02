@@ -585,7 +585,7 @@ export function LinuxPosDownloadSettings({ id }: { id?: string }) {
             <div className="text-xs">
               <span className="font-semibold text-slate-200 block">Multi-Site Ready</span>
               <span className="text-muted-foreground">
-                Switch locations inside the desktop app with isolated local SQLite caches per site and instant Omada Wi-Fi codes.
+                Switch campus locations inside the desktop app with isolated local SQLite caches per center.
               </span>
             </div>
           </div>

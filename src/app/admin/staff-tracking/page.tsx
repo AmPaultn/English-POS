@@ -73,7 +73,7 @@ export default function AdminStaffTrackingPage() {
   const [formData, setFormData] = useState({
     name: '',
     pinCode: '',
-    role: 'staff' as 'admin' | 'staff',
+    role: 'staff' as 'admin' | 'teacher' | 'staff',
     hourlyRate: 20,
     vacationBalance: 15,
     sickBalance: 5,
@@ -124,7 +124,7 @@ export default function AdminStaffTrackingPage() {
     setFormData({
       name: '',
       pinCode: '',
-      role: 'staff',
+      role: 'staff' as 'admin' | 'teacher' | 'staff',
       hourlyRate: 20,
       vacationBalance: 15,
       sickBalance: 5,

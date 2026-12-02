@@ -30,7 +30,7 @@ export function DynamicHead() {
     }
 
     // --- Page Title ---
-    const seoTitle = content.seoTitle || `${config.business.name} | Coworking Space`;
+    const seoTitle = content.seoTitle || `${config.business.name} | English Center`;
     if (seoTitle) {
       document.title = seoTitle;
     }

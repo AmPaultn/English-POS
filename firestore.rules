@@ -1,70 +1,1617 @@
 rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// Collection: settings/{settingId}
+// Document ID: 'business' | 'landing-page' | 'payroll' | 'cashbox-checkpoints' | 'omada'
+// Fields:
+//   - Public storefront branding, localization, tax, academic defaults, landing content,
+//     payroll formula config, and cashbox checkpoint schedule (no secrets).
+//   - Write access: Admin only. Public read allowed.
+//
+// Collection: settings_secure/{settingId}
+// Document ID: 'email'
+// Fields:
+//   - resendApiKey: string (optional, max 256)
+//   - fromEmail: string (optional, email <= 254)
+//   - fromName: string (optional, max 150)
+//   - updatedAt: timestamp (optional)
+//   - Access: Admin read/write only.
+//
+// Collection: saleableItems/{itemId}
+// Document ID: Auto-ID
+// Fields:
+//   - name: string (required, 1..200)
+//   - price: number (required, 0..10000000)
+//   - level, type, category, description, customFeatures, isActive, isPublic,
+//     defaultSessions, sessionDurationMinutes, passCount, validityDays,
+//     durationHours, trackStock, stockCount, createdAt, updatedAt
+//   - Access: Public read; Admin write.
+//
+// Collection: resources/{resourceId}
+// Document ID: Auto-ID
+// Fields:
+//   - name: string (required, 1..150)
+//   - type: string (required, 1..60)
+//   - capacity: number (required, 1..10000)
+//   - ratePerHour, color, isPublic, equipment, notes, createdAt, updatedAt
+//   - Access: Public read; Admin write.
+//
+// Collection: gallery/{imageId}
+// Document ID: Auto-ID
+// Fields:
+//   - url: string (required, http/https URL <= 2048)
+//   - title: string (required, 0..200)
+//   - category: string (required, 'product' | 'room' | 'amenities' | 'announcement' | 'other')
+//   - storagePath: string (required, 1..500)
+//   - uploadedAt: timestamp (required)
+//   - linkedItemIds, linkedItemNames: list (optional, <= 100)
+//   - Access: Public read; Admin write.
+//
+// Collection: courses/{courseId}
+// Document ID: Auto-ID
+// Fields:
+//   - title, code, type ('group'|'coaching'), level, description, teacherId,
+//     teacherName, classroomId, classroomName, startDate, endDate, totalSessions,
+//     sessionDurationMinutes, schedule, isFlexibleSchedule, maxStudents,
+//     tuitionFee, billingModel ('full_course'|'monthly'|'per_session'),
+//     status ('draft'|'active'|'completed'|'cancelled'), createdAt, updatedAt
+//   - Access: Public read; Admin write.
+//
+// Collection: staff/{staffId}
+// Document ID: Auto-ID
+// Fields:
+//   - name: string (required, 1..150)
+//   - role: string (required, 'admin' | 'teacher' | 'staff')
+//   - pinCode, email, phone, authUid, specialties, levels, bio, rateType,
+//     hourlyRate, vacationBalance, sickBalance, overtimeThreshold, isActive,
+//     status, recurringSchedule, monthlySalary, cnssNumber, transportAllowance,
+//     isHeadOfHousehold, dependentChildren, studentChildren, disabledChildren,
+//     createdAt, updatedAt
+//   - Access: Signed-in read; Admin create/delete; Admin update OR pre-registered
+//     active teacher linking authUid (and optional phone) via matching email.
+//
+// Collection: members/{memberId}
+// Document ID: Firebase UID (self-signup) or Auto-ID / 'walk-in' (admin-created)
+// Fields:
+//   - name: string (required, 1..150)
+//   - authUid, email, phone, address, matriculeFiscale, cin, passportNumber,
+//     membershipType, passStartDate, passExpiryDate, passType, isCheckedIn,
+//     subscription, checkInTime, checkedInAt, wifiCode, walletUrl, walletObjectId,
+//     loyaltyPoints, remainingPasses, roomAssignment, currentLevel, dateOfBirth,
+//     guardianName, guardianPhone, goals, notes, studentStatus, role, createdAt, updatedAt
+//   - Access: Signed-in read; Admin full write; Student self-create (uid doc, role='student')
+//     and self-update of profile fields only (or claiming unlinked email-matched profile).
+//
+// Collection: enrollments/{enrollmentId}
+// Document ID: Auto-ID
+// Fields:
+//   - studentId, studentName, studentEmail, studentPhone, courseId, courseTitle,
+//     courseType, courseLevel, teacherId, teacherName, startDate, endDate,
+//     plannedSessions, sessionDurationMinutes, sessionsAttended, sessionsAbsent,
+//     sessionsLate, sessionsExcused, tuitionFee, amountPaid, paymentStatus,
+//     status, notes, createdAt, updatedAt
+//   - Access: Signed-in read; Admin full write; Course teacher may update attendance
+//     counters only (sessionsAttended/Absent/Late/Excused, updatedAt).
+//
+// Collection: attendanceSessions/{sessionId}
+// Document ID: '{courseId}_{YYYY-MM-DD}' or Auto-ID
+// Fields:
+//   - courseId (immutable on update), courseTitle, courseType, date, topic,
+//     notes, recordedById, recordedByName, entries (list <= 200), createdAt, updatedAt
+//   - Access: Signed-in read; Admin or course teacher create/update; Admin delete.
+//
+// Collection: assignments/{assignmentId}
+// Document ID: Auto-ID
+// Fields:
+//   - courseId (immutable on update), courseTitle, teacherId, teacherName, title,
+//     instructions, dueDate, attachmentUrl, status ('draft'|'published'|'closed'),
+//     createdAt, updatedAt
+//   - Access: Signed-in read; Admin or course teacher create/update/delete.
+//
+// Collection: assignmentSubmissions/{submissionId}
+// Document ID: '{assignmentId}_{studentId}'
+// Fields:
+//   - assignmentId, courseId, studentId, studentName (immutable on update)
+//   - responseText, attachmentUrl, status ('submitted'|'reviewed'), grade,
+//     feedback, submittedAt, reviewedAt
+//   - Access: Signed-in read; Student creates/updates own unreviewed submission with
+//     status='submitted' (cannot write grade/feedback/reviewedAt); Teacher/Admin grades.
+//
+// Collection: sales/{saleId}
+// Document ID: Auto-ID
+// Fields:
+//   - amount, description, memberId, memberName, paymentMethod, phone,
+//     status ('active'|'refunded'|'pending'), timestamp, refundTimestamp, cart,
+//     passStartDate, passExpiryDate, walletUrl, pointsEarned, pointsRedeemed,
+//     discountAmount, promoDiscountAmount, promoDiscountType, promoDiscountValue,
+//     promoDiscountLabel, timbreFiscal, memberEmail, wifiCode
+//   - Access: Signed-in read; Admin full write; Non-admin may create ONLY pending
+//     enrollment fee requests for their own memberId.
+//
+// Collection: invoices/{invoiceId}
+// Document ID: '{YYYY}-{NNNNNNNN}'
+// Fields:
+//   - customerId, items, subtotal, discount, tax, total, status, dueDate, createdAt,
+//     saleIds, saleId, isGlobalInvoice, paymentMethod, paymentAccount, taxExempt,
+//     taxRate, pricesIncludeTax, applyRS, rsRate, rsAmount, timbreFiscal, netToPay,
+//     paymentDate, paymentReference, notes, convertedFromQuoteId
+//   - Access: Signed-in read (for student billing view); Admin write.
+//
+// Admin-Only Collections (read/write strictly isAdmin()):
+//   - quotes/{quoteId}, invoiceCounters/{year}, quoteCounters/{year},
+//     transactions/{transactionId}, expenses/{expenseId}, owners/{ownerId},
+//     vendors/{vendorId}, assets/{assetId}, assets/{assetId}/history/{historyId},
+//     bankStatements/{statementId}, time_logs/{logId}, schedules/{scheduleId},
+//     shiftTypes/{shiftTypeId}, shiftAssignments/{assignmentId},
+//     cashboxSessions/{sessionId}, cashbox_counts/{countId},
+//     cashboxTransactions/{txId}, payroll/{payrollId},
+//     tax_obligations/{obligationId}, taxObligations/{obligationId},
+//     budgets/{budgetId}, receipts/{receiptId}, reservations/{reservationId},
+//     accessCards/{cardId}
+//
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // 1. Resources: Public Read (so guests can see what rooms exist)
-    match /resources/{resourceId} {
-      allow read: if true;
-      allow write: if request.auth != null;
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    // 2. Reservations: Public Read & Restricted Public Create
-    match /reservations/{reservationId} {
-      allow read: if true;
-      allow create: if 
-        request.resource.data.status == 'pending' && 
-        request.resource.data.keys().hasAll(['resourceId', 'guestName', 'startTime', 'endTime']);
-      allow update, delete: if request.auth != null;
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in [
+          'learn@lancercommunities.com',
+          'admin@englishsandbox.demo'
+        ];
     }
 
-    // 3. Products/Passes: Public Read (Needed to calculate quota limits)
-    match /saleableItems/{itemId} {
-      allow read: if true;
-      allow write: if request.auth != null;
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // 4. Members: Public Read (Needed to recognize phone numbers)
-    match /members/{memberId} {
-      allow read: if true; 
-      allow write: if request.auth != null;
-    }
-    
-    match /gallery/{imageId} {
-      allow read: if true;
-      allow write: if request.auth != null;
+    function authUidUnchanged() {
+      return !('authUid' in request.resource.data)
+        || request.resource.data.authUid == request.auth.uid;
     }
 
-    // 5. Settings: Public Read (Needed for public landing page branding and space capacities)
+    function authUidNotModified() {
+      return !('authUid' in request.resource.data)
+        || request.resource.data.authUid == resource.data.authUid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isStr(data, field, minLen, maxLen) {
+      return field in data
+        && data[field] is string
+        && data[field].size() >= minLen
+        && data[field].size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isNum(data, field, minVal, maxVal) {
+      return field in data
+        && data[field] is number
+        && data[field] >= minVal
+        && data[field] <= maxVal;
+    }
+
+    function isOptNum(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] is bool;
+    }
+
+    function isOptList(data, field, maxSize) {
+      return !(field in data)
+        || data[field] == null
+        || isValidList(data[field], maxSize);
+    }
+
+    function isOptMap(data, field, maxKeys) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isOptEmail(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isValidEmail(data[field]);
+    }
+
+    function isOptUrl(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isValidUrl(data[field]);
+    }
+
+    function isTimestampOrStr(val) {
+      return val is timestamp
+        || (val is string && val.size() > 0 && val.size() <= 64);
+    }
+
+    function isOptTimestampOrStr(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isTimestampOrStr(data[field]);
+    }
+
+    // Role & Ownership Relationship Helpers
+    function isTeacherStaffDoc(staffId) {
+      return isAuthenticated()
+        && staffId is string
+        && staffId.size() > 0
+        && exists(/databases/$(database)/documents/staff/$(staffId))
+        && get(/databases/$(database)/documents/staff/$(staffId)).data.role == 'teacher'
+        && get(/databases/$(database)/documents/staff/$(staffId)).data.isActive != false
+        && get(/databases/$(database)/documents/staff/$(staffId)).data.authUid == request.auth.uid;
+    }
+
+    function isCourseTeacher(courseId) {
+      return isAuthenticated()
+        && courseId is string
+        && courseId.size() > 0
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && isTeacherStaffDoc(get(/databases/$(database)/documents/courses/$(courseId)).data.teacherId);
+    }
+
+    function ownsMemberDoc(memberId) {
+      return isAuthenticated()
+        && memberId is string
+        && memberId.size() > 0
+        && (
+          isOwner(memberId)
+          || (
+            exists(/databases/$(database)/documents/members/$(memberId))
+            && get(/databases/$(database)/documents/members/$(memberId)).data.authUid == request.auth.uid
+          )
+        );
+    }
+
+    // =========================================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidSetting(settingId, data) {
+      return data is map
+        && settingId.size() > 0 && settingId.size() <= 64
+        && (
+          (settingId == 'business'
+            && hasOnlyAllowedFields(data, ['business', 'currency', 'tax', 'academic', 'updatedAt'])
+            && isOptMap(data, 'business', 20)
+            && isOptMap(data, 'currency', 10)
+            && isOptMap(data, 'tax', 10)
+            && isOptMap(data, 'academic', 10)
+            && isOptTimestampOrStr(data, 'updatedAt'))
+          || (settingId == 'landing-page'
+            && hasOnlyAllowedFields(data, [
+              'navEnrollLabel', 'brandColor', 'logoUrl', 'faviconUrl',
+              'heroTitle1', 'heroTitle2', 'heroSub', 'heroPrimaryCta', 'heroSecondaryCta',
+              'heroImageUrl', 'heroCardTitle', 'heroCardSub', 'heroCardBadge',
+              'showHeroStats', 'heroStats',
+              'showProgramsSection', 'programsEyebrow', 'programsTitle', 'programsSub',
+              'programCtaLabel', 'space1Title', 'space1Desc', 'space2Title', 'space2Desc',
+              'space3Title', 'space3Desc', 'spaces',
+              'showExperienceSection', 'featuresEyebrow', 'featuresTitle', 'featuresSub',
+              'coachingImageUrl', 'journeyTitle', 'journeySteps', 'features',
+              'showCoursesSection', 'coursesEyebrow', 'coursesTitle', 'coursesSub',
+              'tabGroupLabel', 'tabCoachingLabel', 'enrollCtaLabel', 'showSampleCoursesWhenEmpty',
+              'showCtaBanner', 'ctaTitle', 'ctaSub', 'ctaPrimaryLabel', 'ctaSecondaryLabel',
+              'footerTagline', 'socialFacebook', 'socialInstagram', 'socialLinkedin', 'googleMapsUrl',
+              'seoTitle', 'seoDescription', 'seoOgImage', 'updatedAt'
+            ])
+            && isOptStr(data, 'heroTitle1', 300)
+            && isOptStr(data, 'heroTitle2', 300)
+            && isOptStr(data, 'heroSub', 1500)
+            && isOptStr(data, 'logoUrl', 2048)
+            && isOptStr(data, 'faviconUrl', 2048)
+            && isOptStr(data, 'heroImageUrl', 2048)
+            && isOptStr(data, 'coachingImageUrl', 2048)
+            && isOptStr(data, 'seoOgImage', 2048)
+            && isOptStr(data, 'seoTitle', 200)
+            && isOptStr(data, 'seoDescription', 600)
+            && isOptList(data, 'heroStats', 20)
+            && isOptList(data, 'spaces', 30)
+            && isOptList(data, 'journeySteps', 20)
+            && isOptList(data, 'features', 30))
+          || (settingId == 'payroll'
+            && hasOnlyAllowedFields(data, ['systemLabel', 'taxItems', 'incomeTax', 'solidarityTax', 'paySlip', 'updatedAt'])
+            && isOptStr(data, 'systemLabel', 150)
+            && isOptList(data, 'taxItems', 50)
+            && isOptMap(data, 'incomeTax', 15)
+            && isOptMap(data, 'solidarityTax', 10)
+            && isOptMap(data, 'paySlip', 10))
+          || (settingId == 'cashbox-checkpoints'
+            && hasOnlyAllowedFields(data, ['checkpoints', 'updatedAt'])
+            && isOptList(data, 'checkpoints', 30)
+            && isOptTimestampOrStr(data, 'updatedAt'))
+          || (settingId == 'omada'
+            && hasOnlyAllowedFields(data, ['isEnabled', 'controllerUrl', 'siteId', 'updatedAt'])
+            && isOptBool(data, 'isEnabled')
+            && isOptStr(data, 'controllerUrl', 500)
+            && isOptStr(data, 'siteId', 128)
+            && isOptTimestampOrStr(data, 'updatedAt'))
+        );
+    }
+
+    function isValidSecureSetting(settingId, data) {
+      return data is map
+        && settingId.size() > 0 && settingId.size() <= 64
+        && (
+          (settingId == 'email'
+            && hasOnlyAllowedFields(data, ['resendApiKey', 'fromEmail', 'fromName', 'updatedAt'])
+            && isOptStr(data, 'resendApiKey', 256)
+            && isOptEmail(data, 'fromEmail')
+            && isOptStr(data, 'fromName', 150)
+            && isOptTimestampOrStr(data, 'updatedAt'))
+          || (settingId != 'email' && data.keys().size() <= 30)
+        );
+    }
+
+    function isValidSaleableItem(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'price', 'level', 'type', 'category', 'defaultSessions',
+          'sessionDurationMinutes', 'description', 'customFeatures', 'isActive',
+          'isPublic', 'passCount', 'validityDays', 'durationHours', 'trackStock',
+          'stockCount', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['name', 'price'])
+        && isStr(data, 'name', 1, 200)
+        && isNum(data, 'price', 0, 10000000)
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'level', 100)
+        && isOptStr(data, 'type', 100)
+        && isOptStr(data, 'category', 100)
+        && isOptStr(data, 'description', 5000)
+        && isOptNum(data, 'defaultSessions', 0, 10000)
+        && isOptNum(data, 'sessionDurationMinutes', 0, 1440)
+        && isOptBool(data, 'isActive')
+        && isOptBool(data, 'isPublic')
+        && isOptNum(data, 'passCount', 0, 10000)
+        && isOptNum(data, 'validityDays', 0, 10000)
+        && isOptNum(data, 'durationHours', 0, 10000)
+        && isOptBool(data, 'trackStock')
+        && isOptNum(data, 'stockCount', -100000, 1000000)
+        && isOptList(data, 'customFeatures', 30)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidResource(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'type', 'ratePerHour', 'capacity', 'color', 'isPublic',
+          'equipment', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['name', 'type', 'capacity'])
+        && isStr(data, 'name', 1, 150)
+        && isStr(data, 'type', 1, 60)
+        && isNum(data, 'capacity', 1, 10000)
+        && isOptStr(data, 'id', 128)
+        && isOptNum(data, 'ratePerHour', 0, 1000000)
+        && isOptStr(data, 'color', 32)
+        && isOptBool(data, 'isPublic')
+        && isOptList(data, 'equipment', 50)
+        && isOptStr(data, 'notes', 2000)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidGalleryImage(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'url', 'title', 'category', 'storagePath', 'uploadedAt',
+          'linkedItemIds', 'linkedItemNames'
+        ])
+        && hasRequiredFields(data, ['url', 'title', 'category', 'storagePath', 'uploadedAt'])
+        && isValidUrl(data.url)
+        && isStr(data, 'title', 0, 200)
+        && data.category in ['product', 'room', 'amenities', 'announcement', 'other']
+        && isStr(data, 'storagePath', 1, 500)
+        && data.uploadedAt is timestamp
+        && isOptStr(data, 'id', 128)
+        && isOptList(data, 'linkedItemIds', 100)
+        && isOptList(data, 'linkedItemNames', 100);
+    }
+
+    function isValidCourse(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'title', 'code', 'type', 'level', 'description', 'teacherId',
+          'teacherName', 'classroomId', 'classroomName', 'startDate', 'endDate',
+          'totalSessions', 'sessionDurationMinutes', 'schedule', 'isFlexibleSchedule',
+          'maxStudents', 'tuitionFee', 'billingModel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'title', 'type', 'level', 'startDate', 'totalSessions',
+          'sessionDurationMinutes', 'maxStudents', 'tuitionFee', 'billingModel', 'status'
+        ])
+        && isStr(data, 'title', 1, 200)
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'code', 40)
+        && data.type in ['group', 'coaching']
+        && isStr(data, 'level', 1, 100)
+        && isOptStr(data, 'description', 5000)
+        && isOptStr(data, 'teacherId', 128)
+        && isOptStr(data, 'teacherName', 150)
+        && isOptStr(data, 'classroomId', 128)
+        && isOptStr(data, 'classroomName', 150)
+        && isStr(data, 'startDate', 1, 32)
+        && isOptStr(data, 'endDate', 32)
+        && isNum(data, 'totalSessions', 1, 10000)
+        && isNum(data, 'sessionDurationMinutes', 1, 1440)
+        && isOptList(data, 'schedule', 21)
+        && isOptBool(data, 'isFlexibleSchedule')
+        && isNum(data, 'maxStudents', 1, 1000)
+        && isNum(data, 'tuitionFee', 0, 10000000)
+        && data.billingModel in ['full_course', 'monthly', 'per_session']
+        && data.status in ['draft', 'active', 'completed', 'cancelled']
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidStaff(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'pinCode', 'role', 'email', 'phone', 'authUid',
+          'specialties', 'levels', 'bio', 'rateType', 'hourlyRate',
+          'vacationBalance', 'sickBalance', 'overtimeThreshold', 'isActive',
+          'createdAt', 'updatedAt', 'status', 'recurringSchedule',
+          'monthlySalary', 'cnssNumber', 'transportAllowance',
+          'isHeadOfHousehold', 'dependentChildren', 'studentChildren', 'disabledChildren'
+        ])
+        && hasRequiredFields(data, ['name', 'role'])
+        && isStr(data, 'name', 1, 150)
+        && data.role in ['admin', 'teacher', 'staff']
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'pinCode', 20)
+        && isOptEmail(data, 'email')
+        && isOptStr(data, 'phone', 40)
+        && isOptStr(data, 'authUid', 128)
+        && isOptList(data, 'specialties', 50)
+        && isOptList(data, 'levels', 30)
+        && isOptStr(data, 'bio', 3000)
+        && (!('rateType' in data) || data.rateType == null || data.rateType in ['hourly', 'per_session', 'monthly'])
+        && isOptNum(data, 'hourlyRate', 0, 1000000)
+        && isOptNum(data, 'vacationBalance', -365, 3650)
+        && isOptNum(data, 'sickBalance', -365, 3650)
+        && isOptNum(data, 'overtimeThreshold', 0, 168)
+        && isOptBool(data, 'isActive')
+        && (!('status' in data) || data.status == null || data.status in ['clocked_in', 'clocked_out'])
+        && isOptMap(data, 'recurringSchedule', 7)
+        && isOptNum(data, 'monthlySalary', 0, 10000000)
+        && isOptStr(data, 'cnssNumber', 64)
+        && isOptNum(data, 'transportAllowance', 0, 1000000)
+        && isOptBool(data, 'isHeadOfHousehold')
+        && isOptNum(data, 'dependentChildren', 0, 50)
+        && isOptNum(data, 'studentChildren', 0, 50)
+        && isOptNum(data, 'disabledChildren', 0, 50)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidMember(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'authUid', 'name', 'email', 'phone', 'address', 'matriculeFiscale',
+          'cin', 'passportNumber', 'membershipType', 'passStartDate', 'passExpiryDate',
+          'passType', 'isCheckedIn', 'subscription', 'checkInTime', 'checkedInAt',
+          'wifiCode', 'walletUrl', 'walletObjectId', 'loyaltyPoints', 'remainingPasses',
+          'roomAssignment', 'currentLevel', 'dateOfBirth', 'guardianName',
+          'guardianPhone', 'goals', 'notes', 'studentStatus', 'role',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['name'])
+        && isStr(data, 'name', 1, 150)
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'authUid', 128)
+        && isOptEmail(data, 'email')
+        && isOptStr(data, 'phone', 40)
+        && isOptStr(data, 'address', 500)
+        && isOptStr(data, 'matriculeFiscale', 64)
+        && isOptStr(data, 'cin', 64)
+        && isOptStr(data, 'passportNumber', 64)
+        && isOptStr(data, 'membershipType', 100)
+        && isOptTimestampOrStr(data, 'passStartDate')
+        && isOptTimestampOrStr(data, 'passExpiryDate')
+        && isOptStr(data, 'passType', 100)
+        && isOptBool(data, 'isCheckedIn')
+        && isOptStr(data, 'subscription', 100)
+        && isOptStr(data, 'checkInTime', 64)
+        && isOptStr(data, 'checkedInAt', 64)
+        && isOptStr(data, 'wifiCode', 64)
+        && isOptUrl(data, 'walletUrl')
+        && isOptStr(data, 'walletObjectId', 200)
+        && isOptNum(data, 'loyaltyPoints', -100000, 10000000)
+        && isOptNum(data, 'remainingPasses', -1000, 100000)
+        && isOptStr(data, 'roomAssignment', 100)
+        && isOptStr(data, 'currentLevel', 100)
+        && isOptStr(data, 'dateOfBirth', 32)
+        && isOptStr(data, 'guardianName', 150)
+        && isOptStr(data, 'guardianPhone', 40)
+        && isOptStr(data, 'goals', 2000)
+        && isOptStr(data, 'notes', 5000)
+        && (!('studentStatus' in data) || data.studentStatus == null || data.studentStatus in ['active', 'lead', 'inactive', 'graduated'])
+        && (!('role' in data) || data.role == null || data.role in ['student', 'member'])
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidEnrollment(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'studentId', 'studentName', 'studentEmail', 'studentPhone',
+          'courseId', 'courseTitle', 'courseType', 'courseLevel', 'teacherId',
+          'teacherName', 'startDate', 'endDate', 'plannedSessions',
+          'sessionDurationMinutes', 'sessionsAttended', 'sessionsAbsent',
+          'sessionsLate', 'sessionsExcused', 'tuitionFee', 'amountPaid',
+          'paymentStatus', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'studentId', 'studentName', 'courseId', 'courseTitle', 'courseType',
+          'plannedSessions', 'sessionsAttended', 'sessionsAbsent',
+          'sessionsLate', 'sessionsExcused', 'tuitionFee', 'amountPaid',
+          'paymentStatus', 'status'
+        ])
+        && isStr(data, 'studentId', 1, 128)
+        && isStr(data, 'studentName', 1, 150)
+        && isOptEmail(data, 'studentEmail')
+        && isOptStr(data, 'studentPhone', 40)
+        && isStr(data, 'courseId', 1, 128)
+        && isStr(data, 'courseTitle', 1, 200)
+        && data.courseType in ['group', 'coaching']
+        && isOptStr(data, 'courseLevel', 100)
+        && isOptStr(data, 'teacherId', 128)
+        && isOptStr(data, 'teacherName', 150)
+        && isOptStr(data, 'startDate', 32)
+        && isOptStr(data, 'endDate', 32)
+        && isNum(data, 'plannedSessions', 1, 10000)
+        && isOptNum(data, 'sessionDurationMinutes', 1, 1440)
+        && isNum(data, 'sessionsAttended', 0, 10000)
+        && isNum(data, 'sessionsAbsent', 0, 10000)
+        && isNum(data, 'sessionsLate', 0, 10000)
+        && isNum(data, 'sessionsExcused', 0, 10000)
+        && isNum(data, 'tuitionFee', 0, 10000000)
+        && isNum(data, 'amountPaid', 0, 10000000)
+        && data.paymentStatus in ['unpaid', 'partial', 'paid']
+        && data.status in ['active', 'completed', 'paused', 'dropped']
+        && isOptStr(data, 'notes', 3000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidAttendanceSession(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'courseId', 'courseTitle', 'courseType', 'date', 'topic',
+          'notes', 'recordedById', 'recordedByName', 'entries', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['courseId', 'courseTitle', 'courseType', 'date', 'entries'])
+        && isStr(data, 'courseId', 1, 128)
+        && isStr(data, 'courseTitle', 1, 200)
+        && data.courseType in ['group', 'coaching']
+        && isStr(data, 'date', 1, 32)
+        && isOptStr(data, 'topic', 300)
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'recordedById', 128)
+        && isOptStr(data, 'recordedByName', 150)
+        && isValidList(data.entries, 200)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidAssignment(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'courseId', 'courseTitle', 'teacherId', 'teacherName', 'title',
+          'instructions', 'dueDate', 'attachmentUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['courseId', 'courseTitle', 'title', 'instructions', 'status'])
+        && isStr(data, 'courseId', 1, 128)
+        && isStr(data, 'courseTitle', 1, 200)
+        && isOptStr(data, 'teacherId', 128)
+        && isOptStr(data, 'teacherName', 150)
+        && isStr(data, 'title', 1, 200)
+        && isStr(data, 'instructions', 0, 10000)
+        && isOptStr(data, 'dueDate', 32)
+        && isOptUrl(data, 'attachmentUrl')
+        && data.status in ['draft', 'published', 'closed']
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidAssignmentSubmission(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'assignmentId', 'courseId', 'studentId', 'studentName',
+          'responseText', 'attachmentUrl', 'status', 'grade', 'feedback',
+          'submittedAt', 'reviewedAt'
+        ])
+        && hasRequiredFields(data, ['assignmentId', 'courseId', 'studentId', 'studentName', 'status'])
+        && isStr(data, 'assignmentId', 1, 128)
+        && isStr(data, 'courseId', 1, 128)
+        && isStr(data, 'studentId', 1, 128)
+        && isStr(data, 'studentName', 1, 150)
+        && isOptStr(data, 'responseText', 20000)
+        && isOptUrl(data, 'attachmentUrl')
+        && data.status in ['submitted', 'reviewed']
+        && isOptStr(data, 'grade', 100)
+        && isOptStr(data, 'feedback', 5000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'submittedAt')
+        && isOptTimestampOrStr(data, 'reviewedAt');
+    }
+
+    function isValidSale(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'amount', 'description', 'memberId', 'memberName', 'paymentMethod',
+          'phone', 'status', 'timestamp', 'refundTimestamp', 'cart',
+          'passStartDate', 'passExpiryDate', 'walletUrl', 'pointsEarned',
+          'pointsRedeemed', 'discountAmount', 'promoDiscountAmount',
+          'promoDiscountType', 'promoDiscountValue', 'promoDiscountLabel',
+          'timbreFiscal', 'memberEmail', 'wifiCode'
+        ])
+        && hasRequiredFields(data, ['amount', 'description', 'paymentMethod', 'status', 'timestamp'])
+        && isNum(data, 'amount', 0, 10000000)
+        && isStr(data, 'description', 1, 500)
+        && isOptStr(data, 'memberId', 128)
+        && isOptStr(data, 'memberName', 150)
+        && isStr(data, 'paymentMethod', 1, 64)
+        && isOptStr(data, 'phone', 40)
+        && data.status in ['active', 'refunded', 'pending']
+        && isTimestampOrStr(data.timestamp)
+        && isOptStr(data, 'refundTimestamp', 64)
+        && isOptList(data, 'cart', 100)
+        && isOptTimestampOrStr(data, 'passStartDate')
+        && isOptTimestampOrStr(data, 'passExpiryDate')
+        && isOptUrl(data, 'walletUrl')
+        && isOptNum(data, 'pointsEarned', 0, 10000000)
+        && isOptNum(data, 'pointsRedeemed', 0, 10000000)
+        && isOptNum(data, 'discountAmount', 0, 10000000)
+        && isOptNum(data, 'promoDiscountAmount', 0, 10000000)
+        && (!('promoDiscountType' in data) || data.promoDiscountType == null || data.promoDiscountType in ['percent', 'amount'])
+        && isOptNum(data, 'promoDiscountValue', 0, 10000000)
+        && isOptStr(data, 'promoDiscountLabel', 200)
+        && isOptNum(data, 'timbreFiscal', 0, 10000)
+        && isOptEmail(data, 'memberEmail')
+        && isOptStr(data, 'wifiCode', 64)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidInvoice(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'customerId', 'items', 'subtotal', 'discount', 'tax', 'total',
+          'status', 'dueDate', 'createdAt', 'saleIds', 'saleId', 'isGlobalInvoice',
+          'paymentMethod', 'paymentAccount', 'taxExempt', 'taxRate', 'pricesIncludeTax',
+          'applyRS', 'rsRate', 'rsAmount', 'timbreFiscal', 'netToPay',
+          'paymentDate', 'paymentReference', 'notes', 'convertedFromQuoteId'
+        ])
+        && hasRequiredFields(data, ['customerId', 'items', 'subtotal', 'total', 'status', 'dueDate', 'createdAt'])
+        && isStr(data, 'customerId', 1, 128)
+        && isValidList(data.items, 200)
+        && isNum(data, 'subtotal', -1000000, 100000000)
+        && isOptNum(data, 'discount', 0, 100000000)
+        && isOptNum(data, 'tax', -1000000, 100000000)
+        && isNum(data, 'total', -1000000, 100000000)
+        && data.status in ['draft', 'sent', 'paid', 'overdue']
+        && isTimestampOrStr(data.dueDate)
+        && isTimestampOrStr(data.createdAt)
+        && isOptList(data, 'saleIds', 500)
+        && isOptStr(data, 'saleId', 128)
+        && isOptBool(data, 'isGlobalInvoice')
+        && (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['Cash', 'Check', 'Transfer', 'Card'])
+        && (!('paymentAccount' in data) || data.paymentAccount == null || data.paymentAccount in ['Cash Box', 'Bank Account', 'Owner'])
+        && isOptBool(data, 'taxExempt')
+        && isOptNum(data, 'taxRate', 0, 1)
+        && isOptBool(data, 'pricesIncludeTax')
+        && isOptBool(data, 'applyRS')
+        && isOptNum(data, 'rsRate', 0, 1)
+        && isOptNum(data, 'rsAmount', 0, 100000000)
+        && isOptNum(data, 'timbreFiscal', 0, 10000)
+        && isOptNum(data, 'netToPay', -1000000, 100000000)
+        && isOptTimestampOrStr(data, 'paymentDate')
+        && isOptStr(data, 'paymentReference', 200)
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'convertedFromQuoteId', 128)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidQuote(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'customerId', 'items', 'subtotal', 'discount', 'tax', 'total',
+          'status', 'createdAt', 'validUntil', 'validityDays', 'taxExempt',
+          'taxRate', 'pricesIncludeTax', 'applyRS', 'rsRate', 'rsAmount',
+          'timbreFiscal', 'netToPay', 'notes', 'terms', 'convertedInvoiceId', 'convertedAt'
+        ])
+        && hasRequiredFields(data, ['customerId', 'items', 'subtotal', 'total', 'status', 'createdAt', 'validUntil'])
+        && isStr(data, 'customerId', 1, 128)
+        && isValidList(data.items, 200)
+        && isNum(data, 'subtotal', -1000000, 100000000)
+        && isOptNum(data, 'discount', 0, 100000000)
+        && isOptNum(data, 'tax', -1000000, 100000000)
+        && isNum(data, 'total', -1000000, 100000000)
+        && data.status in ['draft', 'sent', 'accepted', 'rejected', 'converted', 'expired']
+        && isTimestampOrStr(data.createdAt)
+        && isTimestampOrStr(data.validUntil)
+        && isOptNum(data, 'validityDays', 1, 3650)
+        && isOptBool(data, 'taxExempt')
+        && isOptNum(data, 'taxRate', 0, 1)
+        && isOptBool(data, 'pricesIncludeTax')
+        && isOptBool(data, 'applyRS')
+        && isOptNum(data, 'rsRate', 0, 1)
+        && isOptNum(data, 'rsAmount', 0, 100000000)
+        && isOptNum(data, 'timbreFiscal', 0, 10000)
+        && isOptNum(data, 'netToPay', -1000000, 100000000)
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'terms', 5000)
+        && isOptStr(data, 'convertedInvoiceId', 128)
+        && isOptTimestampOrStr(data, 'convertedAt')
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidCounter(data) {
+      return hasOnlyAllowedFields(data, ['count', 'year', 'recycledNumbers'])
+        && hasRequiredFields(data, ['count', 'year'])
+        && isNum(data, 'count', 0, 10000000)
+        && isNum(data, 'year', 2000, 2100)
+        && isOptList(data, 'recycledNumbers', 1000);
+    }
+
+    function isValidTransaction(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'date', 'amount', 'type', 'category', 'referenceId',
+          'reconciled', 'paymentAccount', 'paymentMethod', 'description',
+          'ownerId', 'ownerName', 'reimbursementExpenseId'
+        ])
+        && hasRequiredFields(data, ['date', 'amount', 'type', 'category'])
+        && isTimestampOrStr(data.date)
+        && isNum(data, 'amount', 0, 100000000)
+        && data.type in ['credit', 'debit']
+        && isStr(data, 'category', 1, 100)
+        && isOptStr(data, 'referenceId', 200)
+        && isOptBool(data, 'reconciled')
+        && (!('paymentAccount' in data) || data.paymentAccount == null || data.paymentAccount in ['Cash Box', 'Bank Account', 'Owner'])
+        && isOptStr(data, 'paymentMethod', 64)
+        && isOptStr(data, 'description', 1000)
+        && isOptStr(data, 'ownerId', 128)
+        && isOptStr(data, 'ownerName', 150)
+        && isOptStr(data, 'reimbursementExpenseId', 128)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidExpense(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'date', 'amount', 'tvaAmount', 'category', 'vendor', 'vendorId',
+          'description', 'paymentMethod', 'paymentAccount', 'paidByType',
+          'payerId', 'payerName', 'reimbursementStatus', 'reimbursementDate',
+          'reimbursementTxId', 'reimbursementSource', 'reimbursedByOwnerId',
+          'reimbursedByOwnerName', 'receiptUrl', 'receiptStoragePath',
+          'linkedAssetIds', 'linkedAssetNames', 'isRecurring',
+          'recurringFrequency', 'notes', 'transactionId', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['date', 'amount', 'category', 'vendor', 'description', 'paymentMethod', 'paymentAccount'])
+        && isStr(data, 'date', 1, 32)
+        && isNum(data, 'amount', 0, 100000000)
+        && isOptNum(data, 'tvaAmount', 0, 100000000)
+        && isStr(data, 'category', 1, 100)
+        && isStr(data, 'vendor', 1, 200)
+        && isOptStr(data, 'vendorId', 128)
+        && isStr(data, 'description', 1, 1000)
+        && isStr(data, 'paymentMethod', 1, 64)
+        && data.paymentAccount in ['Cash Box', 'Bank Account', 'Owner']
+        && (!('paidByType' in data) || data.paidByType == null || data.paidByType in ['company', 'owner', 'staff'])
+        && isOptStr(data, 'payerId', 128)
+        && isOptStr(data, 'payerName', 150)
+        && (!('reimbursementStatus' in data) || data.reimbursementStatus == null || data.reimbursementStatus in ['not_applicable', 'pending', 'reimbursed', 'equity'])
+        && isOptStr(data, 'reimbursementDate', 32)
+        && isOptStr(data, 'reimbursementTxId', 128)
+        && (!('reimbursementSource' in data) || data.reimbursementSource == null || data.reimbursementSource in ['Cash Box', 'Bank Account', 'Owner'])
+        && isOptStr(data, 'reimbursedByOwnerId', 128)
+        && isOptStr(data, 'reimbursedByOwnerName', 150)
+        && isOptUrl(data, 'receiptUrl')
+        && isOptStr(data, 'receiptStoragePath', 500)
+        && isOptList(data, 'linkedAssetIds', 100)
+        && isOptList(data, 'linkedAssetNames', 100)
+        && isOptBool(data, 'isRecurring')
+        && (!('recurringFrequency' in data) || data.recurringFrequency == null || data.recurringFrequency in ['weekly', 'monthly', 'quarterly', 'yearly'])
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'transactionId', 128)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidOwner(data) {
+      return hasOnlyAllowedFields(data, ['id', 'name', 'email', 'phone', 'active', 'createdAt'])
+        && hasRequiredFields(data, ['name', 'active'])
+        && isStr(data, 'name', 1, 150)
+        && data.active is bool
+        && isOptStr(data, 'id', 128)
+        && isOptEmail(data, 'email')
+        && isOptStr(data, 'phone', 40)
+        && isOptTimestampOrStr(data, 'createdAt');
+    }
+
+    function isValidVendor(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'contactPerson', 'phone', 'email', 'address',
+          'taxId', 'defaultCategory', 'notes', 'website', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['name'])
+        && isStr(data, 'name', 1, 200)
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'contactPerson', 150)
+        && isOptStr(data, 'phone', 40)
+        && isOptEmail(data, 'email')
+        && isOptStr(data, 'address', 500)
+        && isOptStr(data, 'taxId', 64)
+        && isOptStr(data, 'defaultCategory', 100)
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'website', 500)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidAsset(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'category', 'purchaseDate', 'purchaseCost', 'salvageValue',
+          'usefulLifeYears', 'depreciationMethod', 'serialNumber', 'location',
+          'condition', 'notes', 'createdAt', 'updatedAt', 'disposedAt',
+          'disposalValue', 'assetTag', 'supplier', 'purchaseInvoiceRef',
+          'warrantyExpiry', 'impairmentLoss', 'isArchived', 'lastVerifiedDate',
+          'insuranceValue'
+        ])
+        && hasRequiredFields(data, ['name', 'category', 'purchaseDate', 'purchaseCost', 'condition'])
+        && isStr(data, 'name', 1, 200)
+        && data.category in ['Furniture', 'Office Supplies', 'Technology', 'Equipment', 'Fixtures', 'Other']
+        && isStr(data, 'purchaseDate', 1, 32)
+        && isNum(data, 'purchaseCost', 0, 100000000)
+        && isOptNum(data, 'salvageValue', 0, 100000000)
+        && isOptNum(data, 'usefulLifeYears', 1, 100)
+        && (!('depreciationMethod' in data) || data.depreciationMethod == null || data.depreciationMethod in ['straight_line', 'declining_balance'])
+        && isOptStr(data, 'serialNumber', 128)
+        && isOptStr(data, 'location', 200)
+        && data.condition in ['Excellent', 'Good', 'Fair', 'Poor', 'Disposed']
+        && isOptStr(data, 'notes', 5000)
+        && isOptStr(data, 'disposedAt', 32)
+        && isOptNum(data, 'disposalValue', 0, 100000000)
+        && isOptStr(data, 'assetTag', 64)
+        && isOptStr(data, 'supplier', 200)
+        && isOptStr(data, 'purchaseInvoiceRef', 128)
+        && isOptStr(data, 'warrantyExpiry', 32)
+        && isOptNum(data, 'impairmentLoss', 0, 100000000)
+        && isOptBool(data, 'isArchived')
+        && isOptStr(data, 'lastVerifiedDate', 32)
+        && isOptNum(data, 'insuranceValue', 0, 100000000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidAssetHistory(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'assetId', 'action', 'timestamp', 'userId', 'userName', 'changes', 'note'
+        ])
+        && hasRequiredFields(data, ['assetId', 'action', 'timestamp', 'userId'])
+        && isStr(data, 'assetId', 1, 128)
+        && data.action in ['created', 'updated', 'disposed', 'archived', 'restored', 'impaired', 'verified']
+        && isTimestampOrStr(data.timestamp)
+        && isStr(data, 'userId', 1, 128)
+        && isOptStr(data, 'userName', 150)
+        && isOptMap(data, 'changes', 40)
+        && isOptStr(data, 'note', 2000)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidBankStatement(data) {
+      return hasOnlyAllowedFields(data, ['id', 'uploadDate', 'statementLines', 'status'])
+        && hasRequiredFields(data, ['uploadDate', 'statementLines', 'status'])
+        && isTimestampOrStr(data.uploadDate)
+        && isValidList(data.statementLines, 5000)
+        && data.status in ['open', 'closed']
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidTimeLog(data) {
+      return hasOnlyAllowedFields(data, ['id', 'staffId', 'type', 'timestamp', 'note', 'duration'])
+        && hasRequiredFields(data, ['staffId', 'type', 'timestamp'])
+        && isStr(data, 'staffId', 1, 128)
+        && data.type in ['clock_in', 'clock_out', 'vacation', 'sick']
+        && isTimestampOrStr(data.timestamp)
+        && isOptStr(data, 'note', 1000)
+        && isOptNum(data, 'duration', 0, 100000)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidSchedule(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'staffId', 'date', 'startTime', 'endTime', 'type',
+          'status', 'note', 'shiftTypeId', 'duration', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['staffId', 'date', 'type', 'status'])
+        && isStr(data, 'staffId', 1, 128)
+        && isStr(data, 'date', 1, 32)
+        && isOptStr(data, 'startTime', 16)
+        && isOptStr(data, 'endTime', 16)
+        && data.type in ['shift', 'request_off', 'availability', 'missed_day', 'half_day', 'extra_hours', 'late_early']
+        && data.status in ['pending', 'approved', 'declined']
+        && isOptStr(data, 'note', 1000)
+        && isOptStr(data, 'shiftTypeId', 128)
+        && isOptNum(data, 'duration', 0, 10000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt');
+    }
+
+    function isValidShiftType(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'startTime', 'endTime', 'color', 'requiredStaff',
+          'activeDays', 'order', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['name', 'startTime', 'endTime', 'color', 'requiredStaff', 'activeDays', 'order'])
+        && isStr(data, 'name', 1, 100)
+        && isStr(data, 'startTime', 1, 16)
+        && isStr(data, 'endTime', 1, 16)
+        && isStr(data, 'color', 1, 32)
+        && isNum(data, 'requiredStaff', 0, 500)
+        && isValidList(data.activeDays, 7)
+        && isNum(data, 'order', 0, 1000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt');
+    }
+
+    function isValidShiftAssignment(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'staffId', 'shiftTypeId', 'activeDays', 'startDate', 'endDate', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['staffId', 'shiftTypeId', 'activeDays', 'startDate'])
+        && isStr(data, 'staffId', 1, 128)
+        && isStr(data, 'shiftTypeId', 1, 128)
+        && isValidList(data.activeDays, 7)
+        && isStr(data, 'startDate', 1, 32)
+        && isOptStr(data, 'endDate', 32)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt');
+    }
+
+    function isValidCashboxSession(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'date', 'spaceName', 'checkpointType', 'title', 'timestamp',
+          'cashierName', 'cashierUid', 'openingFloat', 'expectedCash', 'actualCash',
+          'variance', 'varianceNote', 'cashSalesTotal', 'cardSalesTotal',
+          'bankSalesTotal', 'totalSalesTTC', 'cashExpensesTotal', 'retainedFloat',
+          'depositAmount', 'denominations', 'status'
+        ])
+        && hasRequiredFields(data, [
+          'date', 'checkpointType', 'title', 'timestamp', 'cashierName',
+          'openingFloat', 'expectedCash', 'actualCash', 'variance', 'status'
+        ])
+        && isStr(data, 'date', 1, 32)
+        && isOptStr(data, 'spaceName', 100)
+        && data.checkpointType in ['opening', 'midday', 'evening', 'adhoc']
+        && isStr(data, 'title', 1, 200)
+        && isTimestampOrStr(data.timestamp)
+        && isStr(data, 'cashierName', 1, 150)
+        && isOptStr(data, 'cashierUid', 128)
+        && isNum(data, 'openingFloat', -10000000, 100000000)
+        && isNum(data, 'expectedCash', -10000000, 100000000)
+        && isNum(data, 'actualCash', 0, 100000000)
+        && isNum(data, 'variance', -100000000, 100000000)
+        && isOptStr(data, 'varianceNote', 2000)
+        && isOptNum(data, 'cashSalesTotal', 0, 100000000)
+        && isOptNum(data, 'cardSalesTotal', 0, 100000000)
+        && isOptNum(data, 'bankSalesTotal', 0, 100000000)
+        && isOptNum(data, 'totalSalesTTC', 0, 100000000)
+        && isOptNum(data, 'cashExpensesTotal', 0, 100000000)
+        && isOptNum(data, 'retainedFloat', 0, 100000000)
+        && isOptNum(data, 'depositAmount', 0, 100000000)
+        && isOptMap(data, 'denominations', 20)
+        && data.status in ['completed', 'draft']
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidCashboxCount(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'date', 'amount', 'actualCash', 'expectedCash', 'variance',
+          'denominations', 'notes', 'cashierName', 'cashierUid', 'timestamp', 'createdAt'
+        ])
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'date', 32)
+        && isOptNum(data, 'amount', -100000000, 100000000)
+        && isOptNum(data, 'actualCash', 0, 100000000)
+        && isOptNum(data, 'expectedCash', -100000000, 100000000)
+        && isOptNum(data, 'variance', -100000000, 100000000)
+        && isOptMap(data, 'denominations', 20)
+        && isOptStr(data, 'notes', 2000)
+        && isOptStr(data, 'cashierName', 150)
+        && isOptStr(data, 'cashierUid', 128)
+        && isOptTimestampOrStr(data, 'timestamp')
+        && isOptTimestampOrStr(data, 'createdAt');
+    }
+
+    function isValidCashboxTransaction(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'amount', 'description', 'type', 'userId', 'timestamp', 'migrated'
+        ])
+        && hasRequiredFields(data, ['amount', 'description', 'type', 'userId', 'timestamp'])
+        && isNum(data, 'amount', 0, 100000000)
+        && isStr(data, 'description', 1, 500)
+        && data.type in ['income', 'expense']
+        && isStr(data, 'userId', 1, 128)
+        && isTimestampOrStr(data.timestamp)
+        && isOptBool(data, 'migrated')
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidPayrollRecord(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'staffId', 'staffName', 'period', 'baseSalary', 'overtimePay',
+          'transportAllowance', 'otherAllowances', 'grossSalary', 'deductions',
+          'incomeTax', 'solidarityTax', 'totalDeductions', 'netPay',
+          'employerContributions', 'totalEmployerCost', 'isHeadOfHousehold',
+          'dependentChildren', 'studentChildren', 'disabledChildren', 'status',
+          'paymentDate', 'paymentMethod', 'paymentAccount', 'expenseId',
+          'transactionId', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['staffId', 'staffName', 'period', 'grossSalary', 'netPay', 'status'])
+        && isStr(data, 'staffId', 1, 128)
+        && isStr(data, 'staffName', 1, 150)
+        && isStr(data, 'period', 1, 16)
+        && isOptNum(data, 'baseSalary', 0, 10000000)
+        && isOptNum(data, 'overtimePay', 0, 10000000)
+        && isOptNum(data, 'transportAllowance', 0, 10000000)
+        && isOptNum(data, 'otherAllowances', 0, 10000000)
+        && isNum(data, 'grossSalary', 0, 10000000)
+        && isOptList(data, 'deductions', 50)
+        && isOptMap(data, 'incomeTax', 5)
+        && isOptMap(data, 'solidarityTax', 5)
+        && isOptNum(data, 'totalDeductions', 0, 10000000)
+        && isNum(data, 'netPay', 0, 10000000)
+        && isOptList(data, 'employerContributions', 50)
+        && isOptNum(data, 'totalEmployerCost', 0, 10000000)
+        && isOptBool(data, 'isHeadOfHousehold')
+        && isOptNum(data, 'dependentChildren', 0, 50)
+        && isOptNum(data, 'studentChildren', 0, 50)
+        && isOptNum(data, 'disabledChildren', 0, 50)
+        && data.status in ['draft', 'approved', 'paid']
+        && isOptStr(data, 'paymentDate', 32)
+        && (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['Cash', 'Check', 'Bank Transfer'])
+        && (!('paymentAccount' in data) || data.paymentAccount == null || data.paymentAccount in ['Cash Box', 'Bank Account', 'Owner'])
+        && isOptStr(data, 'expenseId', 128)
+        && isOptStr(data, 'transactionId', 128)
+        && isOptStr(data, 'notes', 3000)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidTaxObligation(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'period', 'type', 'label', 'amountOwed', 'amountPaid',
+          'balance', 'status', 'payments', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['period', 'type', 'label', 'amountOwed', 'amountPaid', 'balance', 'status'])
+        && isStr(data, 'period', 1, 16)
+        && isStr(data, 'type', 1, 64)
+        && isStr(data, 'label', 1, 150)
+        && isNum(data, 'amountOwed', 0, 100000000)
+        && isNum(data, 'amountPaid', 0, 100000000)
+        && isNum(data, 'balance', 0, 100000000)
+        && data.status in ['unpaid', 'partial', 'paid']
+        && isOptList(data, 'payments', 100)
+        && isOptStr(data, 'id', 128)
+        && isOptTimestampOrStr(data, 'createdAt')
+        && isOptTimestampOrStr(data, 'updatedAt');
+    }
+
+    function isValidBudget(data) {
+      return hasOnlyAllowedFields(data, ['id', 'category', 'amount', 'month', 'year', 'period'])
+        && hasRequiredFields(data, ['category', 'amount', 'month'])
+        && isStr(data, 'category', 1, 100)
+        && isNum(data, 'amount', 0, 100000000)
+        && isStr(data, 'month', 1, 16)
+        && isOptNum(data, 'year', 2000, 2100)
+        && isOptStr(data, 'period', 32)
+        && isOptStr(data, 'id', 128);
+    }
+
+    function isValidReceipt(data) {
+      return hasOnlyAllowedFields(data, ['imageUrl', 'filename', 'timestamp'])
+        && hasRequiredFields(data, ['imageUrl', 'filename', 'timestamp'])
+        && isValidUrl(data.imageUrl)
+        && isStr(data, 'filename', 1, 255)
+        && isTimestampOrStr(data.timestamp);
+    }
+
+    // =========================================================================
+    // Public Storefront Collections (Explicit Public Read; Admin-Only Writes)
+    // =========================================================================
+
     match /settings/{settingId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create, update: if isAdmin() && isValidSetting(settingId, request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // 5b. Protected Settings (Email API keys, secrets - Auth Required)
+    match /saleableItems/{itemId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidSaleableItem(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /resources/{resourceId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidResource(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /gallery/{imageId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidGalleryImage(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /courses/{courseId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidCourse(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Secure Settings (Admin Only)
+    // =========================================================================
+
     match /settings_secure/{settingId} {
-      allow read, write: if request.auth != null;
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidSecureSetting(settingId, request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // 5. Protected Collections (Ledgers, Invoices, Transactions)
-    match /transactions/{transactionId} {
-      allow read, write: if request.auth != null;
-    }
-    match /invoiceCounters/{year} {
-      allow read, write: if request.auth != null;
-    }
-    // 6. Staff & Attendance
+    // =========================================================================
+    // Staff & Member Profiles
+    // =========================================================================
+
     match /staff/{staffId} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidStaff(request.resource.data);
+      allow update: if isValidStaff(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isAuthenticated()
+            && request.auth.token.email != null
+            && resource.data.email is string
+            && resource.data.email.size() > 0
+            && resource.data.email.lower() == request.auth.token.email.lower()
+            && resource.data.role == 'teacher'
+            && resource.data.isActive != false
+            && (
+              !('authUid' in resource.data)
+              || resource.data.authUid == null
+              || resource.data.authUid == ''
+              || authUidNotModified()
+            )
+            && request.resource.data.authUid == request.auth.uid
+            && (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid', 'phone'])
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid'])
+            )
+          )
+        );
+      allow delete: if isAdmin();
     }
+
+    match /members/{memberId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidMember(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isOwner(memberId)
+            && authUidUnchanged()
+            && request.resource.data.authUid == request.auth.uid
+            && (!('id' in request.resource.data) || request.resource.data.id == request.auth.uid)
+            && request.resource.data.role == 'student'
+            && request.resource.data.studentStatus == 'active'
+            && (!('loyaltyPoints' in request.resource.data) || request.resource.data.loyaltyPoints == 0)
+            && (!('remainingPasses' in request.resource.data) || request.resource.data.remainingPasses == 0)
+            && (
+              !('email' in request.resource.data)
+              || request.resource.data.email == ''
+              || (
+                request.auth.token.email != null
+                && request.resource.data.email.lower() == request.auth.token.email.lower()
+              )
+            )
+          )
+        );
+      allow update: if isValidMember(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isAuthenticated()
+            && (
+              (
+                (
+                  resource.data.authUid == request.auth.uid
+                  || (
+                    isOwner(memberId)
+                    && (
+                      !('authUid' in resource.data)
+                      || resource.data.authUid == null
+                      || resource.data.authUid == ''
+                      || authUidNotModified()
+                    )
+                  )
+                )
+                && (!('authUid' in request.resource.data) || request.resource.data.authUid == request.auth.uid)
+              )
+              || (
+                (
+                  !('authUid' in resource.data)
+                  || resource.data.authUid == null
+                  || resource.data.authUid == ''
+                )
+                && request.auth.token.email != null
+                && resource.data.email is string
+                && resource.data.email.size() > 0
+                && resource.data.email.lower() == request.auth.token.email.lower()
+                && request.resource.data.authUid == request.auth.uid
+              )
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'authUid', 'name', 'email', 'phone', 'guardianName',
+              'guardianPhone', 'goals', 'role', 'studentStatus'
+            ])
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
+              || (
+                request.auth.token.email != null
+                && request.resource.data.email is string
+                && request.resource.data.email.lower() == request.auth.token.email.lower()
+              )
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+              || request.resource.data.role == 'student'
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['studentStatus'])
+              || request.resource.data.studentStatus == 'active'
+            )
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Academic Workflows (Enrollments, Attendance, Assignments, Submissions)
+    // =========================================================================
+
+    match /enrollments/{enrollmentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidEnrollment(request.resource.data);
+      allow update: if isValidEnrollment(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isCourseTeacher(resource.data.courseId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'sessionsAttended', 'sessionsAbsent', 'sessionsLate', 'sessionsExcused', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /attendanceSessions/{sessionId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidAttendanceSession(request.resource.data)
+        && (isAdmin() || isCourseTeacher(request.resource.data.courseId));
+      allow update: if isValidAttendanceSession(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isCourseTeacher(resource.data.courseId)
+            && areImmutableFieldsUnchanged(['courseId'])
+            && (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']))
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /assignments/{assignmentId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidAssignment(request.resource.data)
+        && (isAdmin() || isCourseTeacher(request.resource.data.courseId));
+      allow update: if isValidAssignment(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isCourseTeacher(resource.data.courseId)
+            && areImmutableFieldsUnchanged(['courseId'])
+            && (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']))
+          )
+        );
+      allow delete: if isAdmin() || isCourseTeacher(resource.data.courseId);
+    }
+
+    match /assignmentSubmissions/{submissionId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidAssignmentSubmission(request.resource.data)
+        && (
+          isAdmin()
+          || isCourseTeacher(request.resource.data.courseId)
+          || (
+            ownsMemberDoc(request.resource.data.studentId)
+            && submissionId == (request.resource.data.assignmentId + '_' + request.resource.data.studentId)
+            && request.resource.data.status == 'submitted'
+            && !('grade' in request.resource.data)
+            && !('feedback' in request.resource.data)
+            && !('reviewedAt' in request.resource.data)
+            && exists(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId))
+            && get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.status == 'published'
+            && get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.courseId == request.resource.data.courseId
+          )
+        );
+      allow update: if isValidAssignmentSubmission(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isCourseTeacher(resource.data.courseId)
+            && areImmutableFieldsUnchanged(['assignmentId', 'courseId', 'studentId'])
+          )
+          || (
+            ownsMemberDoc(resource.data.studentId)
+            && resource.data.status != 'reviewed'
+            && request.resource.data.status == 'submitted'
+            && areImmutableFieldsUnchanged(['assignmentId', 'courseId', 'studentId'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'assignmentId', 'courseId', 'studentId', 'studentName',
+              'responseText', 'attachmentUrl', 'status', 'submittedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Sales & Invoices (Signed-In Read; Restricted Pending Create for Students)
+    // =========================================================================
+
+    match /sales/{saleId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidSale(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isAuthenticated()
+            && request.resource.data.status == 'pending'
+            && request.resource.data.paymentMethod == 'Pending'
+            && ('memberId' in request.resource.data)
+            && ownsMemberDoc(request.resource.data.memberId)
+            && !('pointsEarned' in request.resource.data)
+            && !('pointsRedeemed' in request.resource.data)
+            && !('discountAmount' in request.resource.data)
+            && !('promoDiscountAmount' in request.resource.data)
+            && !('refundTimestamp' in request.resource.data)
+          )
+        );
+      allow update: if isAdmin() && isValidSale(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /invoices/{invoiceId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidInvoice(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Admin-Only Accounting, Operations, Payroll, Scheduling & Assets
+    // =========================================================================
+
+    match /quotes/{quoteId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidQuote(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /invoiceCounters/{year} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidCounter(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /quoteCounters/{year} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidCounter(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidTransaction(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidExpense(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /owners/{ownerId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidOwner(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /vendors/{vendorId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidVendor(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /assets/{assetId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidAsset(request.resource.data);
+      allow delete: if isAdmin();
+
+      match /history/{historyId} {
+        allow read: if isAdmin()
+          && exists(/databases/$(database)/documents/assets/$(assetId));
+        allow create, update: if isAdmin()
+          && existsAfter(/databases/$(database)/documents/assets/$(assetId))
+          && isValidAssetHistory(request.resource.data);
+        allow delete: if isAdmin()
+          && exists(/databases/$(database)/documents/assets/$(assetId));
+      }
+    }
+
+    match /bankStatements/{statementId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidBankStatement(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
     match /time_logs/{logId} {
-      allow read, write: if request.auth != null;
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidTimeLog(request.resource.data);
+      allow delete: if isAdmin();
     }
+
     match /schedules/{scheduleId} {
-      allow read, write: if request.auth != null;
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidSchedule(request.resource.data);
+      allow delete: if isAdmin();
     }
+
+    match /shiftTypes/{shiftTypeId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidShiftType(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /shiftAssignments/{assignmentId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidShiftAssignment(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /cashboxSessions/{sessionId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidCashboxSession(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /cashbox_counts/{countId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidCashboxCount(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /cashboxTransactions/{txId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidCashboxTransaction(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /payroll/{payrollId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidPayrollRecord(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /tax_obligations/{obligationId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidTaxObligation(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /taxObligations/{obligationId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidTaxObligation(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /budgets/{budgetId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidBudget(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /receipts/{receiptId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidReceipt(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /reservations/{reservationId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data is map
+        && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
+    }
+
+    match /accessCards/{cardId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data is map
+        && request.resource.data.keys().size() <= 30;
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Default Deny Catch-All
+    // =========================================================================
 
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
     }
   }
 }

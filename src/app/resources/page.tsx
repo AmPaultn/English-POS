@@ -1,9 +1,17 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+import { useState } from 'react';
 import PageHeader from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import {
   Dialog,
   DialogContent,
@@ -11,547 +19,336 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
-import { collection, addDoc, doc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { PlusCircle, Loader2, Settings2, Plus, Trash2, RotateCcw } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from '@/components/ui/form';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Resource, ResourceTypeConfig } from '@/lib/types';
-import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { Badge } from '@/components/ui/badge';
-import { useResourceTypes, DEFAULT_RESOURCE_TYPES } from '@/lib/use-resource-types';
+import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import type { ClassroomType, Resource } from '@/lib/types';
+import { useBusinessSettings } from '@/lib/use-business-settings';
+import { formatMoney } from '@/lib/app-config';
+import { DataTableRowActions } from '@/components/data-table-row-actions';
+import { useToast } from '@/hooks/use-toast';
+import { DoorOpen, Loader2, PlusCircle } from 'lucide-react';
 
-const resourceSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  type: z.string().min(1, 'Please select a resource type'),
-  ratePerHour: z.coerce.number().min(0),
-  capacity: z.coerce.number().min(1),
-  color: z.string().optional(),
-  isPublic: z.boolean().default(true),
-});
+const CLASSROOM_TYPES: { value: ClassroomType; label: string }[] = [
+  { value: 'classroom', label: 'Group Classroom' },
+  { value: 'coaching_room', label: '1-on-1 Coaching Room' },
+  { value: 'lab', label: 'Speaking / Exam Lab' },
+  { value: 'online', label: 'Online / Virtual Room' },
+];
 
-function ResourceTypesManagerDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { resourceTypes, saveResourceTypes } = useResourceTypes();
+export default function ClassroomsPage() {
+  const firestore = useFirestore();
+  const { user } = useUser();
   const { toast } = useToast();
-  const [editableTypes, setEditableTypes] = useState<ResourceTypeConfig[]>(DEFAULT_RESOURCE_TYPES);
+  const { config: businessConfig } = useBusinessSettings();
+
+  const resourcesQuery = useMemoFirebase(
+    () => (firestore && user ? collection(firestore, 'resources') : null),
+    [firestore, user]
+  );
+  const { data: classrooms, isLoading } = useCollection<Resource>(resourcesQuery);
+
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<Resource | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    setEditableTypes(resourceTypes);
-  }, [resourceTypes, open]);
+  const [name, setName] = useState('');
+  const [type, setType] = useState<ClassroomType>('classroom');
+  const [capacity, setCapacity] = useState(12);
+  const [ratePerHour, setRatePerHour] = useState(0);
+  const [equipment, setEquipment] = useState('');
+  const [color, setColor] = useState('#2563eb');
+  const [isPublic, setIsPublic] = useState(true);
 
-  const handleAddType = () => {
-    const idx = editableTypes.length + 1;
-    setEditableTypes((prev) => [
-      ...prev,
-      {
-        id: `custom_type_${Date.now()}`,
-        label: `Custom Space Type #${idx}`,
-        quotaCategory: 'none',
-      },
-    ]);
+  const openAdd = () => {
+    setEditingRoom(null);
+    setName('');
+    setType('classroom');
+    setCapacity(businessConfig.academic.defaultGroupCapacity || 12);
+    setRatePerHour(0);
+    setEquipment('');
+    setColor('#2563eb');
+    setIsPublic(true);
+    setIsDialogOpen(true);
   };
 
-  const handleUpdateType = (
-    id: string,
-    field: keyof ResourceTypeConfig,
-    value: string
-  ) => {
-    setEditableTypes((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, [field]: value } : t))
-    );
+  const openEdit = (room: Resource) => {
+    setEditingRoom(room);
+    setName(room.name);
+    setType((room.type as ClassroomType) || 'classroom');
+    setCapacity(room.capacity || 12);
+    setRatePerHour(room.ratePerHour || 0);
+    setEquipment((room.equipment || []).join(', '));
+    setColor(room.color || '#2563eb');
+    setIsPublic(room.isPublic !== false);
+    setIsDialogOpen(true);
   };
 
-  const handleRemoveType = (id: string) => {
-    if (editableTypes.length <= 1) {
-      toast({
-        variant: 'destructive',
-        title: 'Cannot remove last type',
-        description: 'At least one resource type must remain configured.',
-      });
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firestore) return;
+    if (!name.trim()) {
+      toast({ variant: 'destructive', title: 'Classroom name is required' });
       return;
     }
-    setEditableTypes((prev) => prev.filter((t) => t.id !== id));
-  };
-
-  const handleSave = async () => {
-    const cleaned = editableTypes.map((t) => {
-      const label = t.label.trim() || 'Resource Type';
-      const id =
-        t.id.startsWith('custom_type_')
-          ? label
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '_')
-              .replace(/^_|_$/g, '') || t.id
-          : t.id;
-      return {
-        id,
-        label,
-        quotaCategory: t.quotaCategory || 'none',
-      };
-    });
 
     setIsSaving(true);
     try {
-      await saveResourceTypes(cleaned);
-      toast({
-        title: 'Resource Types Updated',
-        description: `Saved ${cleaned.length} resource type${cleaned.length === 1 ? '' : 's'}.`,
-      });
-      onOpenChange(false);
+      const payload = {
+        name: name.trim(),
+        type,
+        capacity: Math.max(1, Number(capacity) || 1),
+        ratePerHour: Math.max(0, Number(ratePerHour) || 0),
+        equipment: equipment
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+        color: color || '#2563eb',
+        isPublic,
+      };
+
+      if (editingRoom) {
+        await updateDoc(doc(firestore, 'resources', editingRoom.id), payload);
+        toast({ title: 'Classroom Updated', description: `${payload.name} saved.` });
+      } else {
+        await addDoc(collection(firestore, 'resources'), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        toast({ title: 'Classroom Created', description: `${payload.name} added.` });
+      }
+      setIsDialogOpen(false);
     } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error saving resource types',
-        description: err.message,
-      });
+      toast({ variant: 'destructive', title: 'Save Failed', description: err.message });
     } finally {
       setIsSaving(false);
     }
   };
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Manage Resource Types</DialogTitle>
-          <DialogDescription>
-            Add, rename, or remove bookable resource categories for your location (e.g. Private Office, Meeting Room, Podcast Studio, Training Room).
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 py-2">
-          <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={handleAddType} className="gap-1.5">
-              <Plus className="h-4 w-4" /> Add Resource Type
-            </Button>
-          </div>
-
-          <div className="space-y-2.5">
-            {editableTypes.map((rt, index) => (
-              <div
-                key={rt.id}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center p-3 border rounded-xl bg-slate-50/60"
-              >
-                <div className="sm:col-span-1 text-xs font-bold text-slate-400">#{index + 1}</div>
-                <div className="sm:col-span-6 space-y-1">
-                  <Label className="text-[10px] uppercase text-muted-foreground">
-                    Display Name
-                  </Label>
-                  <Input
-                    value={rt.label}
-                    onChange={(e) => handleUpdateType(rt.id, 'label', e.target.value)}
-                    placeholder="e.g. Podcast Studio, Training Room..."
-                    className="h-8 text-xs bg-white font-medium"
-                  />
-                </div>
-                <div className="sm:col-span-4 space-y-1">
-                  <Label className="text-[10px] uppercase text-muted-foreground">
-                    Member Pass Quota Pool
-                  </Label>
-                  <Select
-                    value={rt.quotaCategory || 'none'}
-                    onValueChange={(val) => handleUpdateType(rt.id, 'quotaCategory', val)}
-                  >
-                    <SelectTrigger className="h-8 text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No Free Pass Quota</SelectItem>
-                      <SelectItem value="booth">Call Box / Booth Hours</SelectItem>
-                      <SelectItem value="meeting">Meeting Room Hours</SelectItem>
-                      <SelectItem value="conference">Conference Room Hours</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="sm:col-span-1 flex justify-end pt-4 sm:pt-0">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                    onClick={() => handleRemoveType(rt.id)}
-                    title="Delete Resource Type"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <DialogFooter className="flex flex-col sm:flex-row sm:justify-between gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-xs text-muted-foreground"
-            onClick={() => setEditableTypes(DEFAULT_RESOURCE_TYPES)}
-          >
-            <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-            Reset to Defaults
-          </Button>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleSave} disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Resource Types
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ResourceForm({
-  resourceToEdit,
-  onSuccess,
-  onOpenManageTypes,
-}: {
-  resourceToEdit?: Resource | null;
-  onSuccess: () => void;
-  onOpenManageTypes: () => void;
-}) {
-  const [isLoading, setIsLoading] = useState(false);
-  const firestore = useFirestore();
-  const { toast } = useToast();
-  const { resourceTypes } = useResourceTypes();
-
-  const form = useForm<z.infer<typeof resourceSchema>>({
-    resolver: zodResolver(resourceSchema),
-    defaultValues: resourceToEdit
-      ? {
-          name: resourceToEdit.name ?? '',
-          type: resourceToEdit.type ?? (resourceTypes[0]?.id || 'meeting'),
-          ratePerHour: resourceToEdit.ratePerHour ?? 0,
-          capacity: resourceToEdit.capacity ?? 1,
-          color: resourceToEdit.color ?? '#3b82f6',
-          isPublic: resourceToEdit.isPublic ?? true,
-        }
-      : {
-          name: '',
-          type: resourceTypes[0]?.id || 'meeting',
-          ratePerHour: 0,
-          capacity: 1,
-          color: '#3b82f6',
-          isPublic: true,
-        },
-  });
-
-  // Ensure the current resource's type appears in the dropdown even if custom/legacy
-  const selectableTypes = [...resourceTypes];
-  const currentTypeVal = form.watch('type');
-  if (currentTypeVal && !selectableTypes.some((t) => t.id === currentTypeVal)) {
-    selectableTypes.push({
-      id: currentTypeVal,
-      label: currentTypeVal,
-      quotaCategory: 'none',
-    });
-  }
-
-  const onSubmit = async (values: z.infer<typeof resourceSchema>) => {
+  const handleDelete = async (roomId: string) => {
     if (!firestore) return;
-    setIsLoading(true);
     try {
-      if (resourceToEdit) {
-        await updateDoc(doc(firestore, 'resources', resourceToEdit.id), values);
-        toast({ title: 'Success', description: 'Resource updated.' });
-      } else {
-        await addDoc(collection(firestore, 'resources'), values);
-        toast({ title: 'Success', description: 'Resource created.' });
-      }
-      onSuccess();
-    } catch (e: any) {
-      toast({ variant: 'destructive', title: 'Error', description: e.message });
-    } finally {
-      setIsLoading(false);
+      await deleteDoc(doc(firestore, 'resources', roomId));
+      toast({ title: 'Classroom Deleted' });
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Delete Failed', description: err.message });
     }
   };
 
+  const getTypeLabel = (rawType: string) => {
+    return CLASSROOM_TYPES.find((t) => t.value === rawType)?.label || rawType;
+  };
+
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-        <div className="grid grid-cols-4 gap-4">
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem className="col-span-3">
-                <FormLabel>Name</FormLabel>
-                <FormControl>
-                  <Input {...field} value={field.value ?? ''} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="color"
-            render={({ field }) => (
-              <FormItem className="col-span-1">
-                <FormLabel>Color</FormLabel>
-                <FormControl>
-                  <Input
-                    type="color"
-                    className="h-10 w-full p-1 cursor-pointer"
-                    {...field}
-                    value={field.value ?? '#3b82f6'}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <PageHeader title="Classrooms & Learning Rooms" />
+          <p className="text-sm text-muted-foreground mt-1">
+            Configure physical classrooms, 1-on-1 coaching booths, speaking labs, and virtual Zoom/Meet rooms.
+          </p>
         </div>
-        <FormField
-          control={form.control}
-          name="type"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-center justify-between">
-                <FormLabel>Type</FormLabel>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-xs text-primary"
-                  onClick={onOpenManageTypes}
-                >
-                  <Settings2 className="h-3 w-3 mr-1" />
-                  Edit / Add Resource Types
-                </Button>
-              </div>
-              <Select onValueChange={field.onChange} value={field.value}>
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  {selectableTypes.map((rt) => (
-                    <SelectItem key={rt.id} value={rt.id}>
-                      {rt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <div className="grid grid-cols-2 gap-4">
-          <FormField
-            control={form.control}
-            name="ratePerHour"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Hourly Rate (TND)</FormLabel>
-                <FormControl>
-                  <Input type="number" {...field} value={field.value ?? 0} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="capacity"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Capacity</FormLabel>
-                <FormControl>
-                  <Input type="number" {...field} value={field.value ?? 1} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <FormField
-          control={form.control}
-          name="isPublic"
-          render={({ field }) => (
-            <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm bg-slate-50">
-              <div className="space-y-0.5">
-                <FormLabel>Publicly Bookable</FormLabel>
-                <FormDescription>
-                  Allow customers to see and book this space themselves.
-                </FormDescription>
-              </div>
-              <FormControl>
-                <Switch checked={field.value} onCheckedChange={field.onChange} />
-              </FormControl>
-            </FormItem>
-          )}
-        />
-
-        <Button type="submit" disabled={isLoading} className="w-full">
-          {isLoading ? (
-            <Loader2 className="animate-spin" />
-          ) : resourceToEdit ? (
-            'Save Changes'
-          ) : (
-            'Create Resource'
-          )}
+        <Button onClick={openAdd}>
+          <PlusCircle className="mr-2 h-4 w-4" /> Add Classroom
         </Button>
-      </form>
-    </Form>
-  );
-}
+      </div>
 
-export default function ResourcesPage() {
-  const firestore = useFirestore();
-  const { toast } = useToast();
-  const { getResourceTypeLabel } = useResourceTypes();
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editingResource, setEditingResource] = useState<Resource | null>(null);
-  const [isManageTypesOpen, setIsManageTypesOpen] = useState(false);
-
-  const resourcesQuery = useMemoFirebase(
-    () => (firestore ? collection(firestore, 'resources') : null),
-    [firestore]
-  );
-  const { data: resources } = useCollection<Resource>(resourcesQuery);
-
-  const handleDelete = async (id: string) => {
-    if (!firestore) return;
-    try {
-      await deleteDoc(doc(firestore, 'resources', id));
-      toast({ title: 'Deleted', description: 'Resource has been removed.' });
-    } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Error', description: error.message });
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-4">
-      <PageHeader title="Space Resources">
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setIsManageTypesOpen(true)}>
-            <Settings2 className="mr-2 h-4 w-4" />
-            Manage Resource Types
-          </Button>
-          <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <PlusCircle className="mr-2" /> Add Space
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Add New Resource</DialogTitle>
-              </DialogHeader>
-              <ResourceForm
-                onSuccess={() => setIsAddOpen(false)}
-                onOpenManageTypes={() => setIsManageTypesOpen(true)}
-              />
-            </DialogContent>
-          </Dialog>
-        </div>
-      </PageHeader>
       <Card>
         <CardHeader>
-          <CardTitle>Available Spaces</CardTitle>
+          <CardTitle>Rooms Directory</CardTitle>
+          <CardDescription>Assign these rooms when creating Group Classes or 1-on-1 Coaching Plans.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Rate/Hr</TableHead>
-                <TableHead>Capacity</TableHead>
-                <TableHead>Visibility</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {resources?.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="font-medium flex items-center gap-2">
-                    <div
-                      className="w-3 h-3 rounded-full shrink-0 border"
-                      style={{ backgroundColor: r.color || '#cccccc' }}
-                    />
-                    {r.name}
-                  </TableCell>
-                  <TableCell>{getResourceTypeLabel(r.type)}</TableCell>
-                  <TableCell>{r.ratePerHour} TND</TableCell>
-                  <TableCell>{r.capacity} ppl</TableCell>
-                  <TableCell>
-                    {r.isPublic !== false ? (
-                      <Badge
-                        variant="secondary"
-                        className="bg-green-100 text-green-700 hover:bg-green-100"
-                      >
-                        Public
-                      </Badge>
-                    ) : (
-                      <Badge
-                        variant="secondary"
-                        className="bg-slate-200 text-slate-700 hover:bg-slate-200"
-                      >
-                        Internal
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <DataTableRowActions
-                      onEdit={() => setEditingResource(r)}
-                      onDelete={() => handleDelete(r.id)}
-                      deleteLabel="Delete Space"
-                    />
-                  </TableCell>
+        <CardContent className="overflow-x-auto">
+          {isLoading ? (
+            <div className="flex justify-center py-10">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            </div>
+          ) : !classrooms || classrooms.length === 0 ? (
+            <div className="text-center py-10 space-y-2 text-muted-foreground">
+              <DoorOpen className="h-8 w-8 mx-auto" />
+              <p className="text-sm font-medium text-slate-700">No classrooms configured yet</p>
+              <Button size="sm" variant="outline" onClick={openAdd}>
+                Add First Classroom
+              </Button>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Classroom</TableHead>
+                  <TableHead>Room Type</TableHead>
+                  <TableHead>Seat Capacity</TableHead>
+                  <TableHead>Equipment / Notes</TableHead>
+                  <TableHead>Optional Rate/Hr</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {classrooms.map((room) => (
+                  <TableRow key={room.id}>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0 border"
+                          style={{ backgroundColor: room.color || '#2563eb' }}
+                        />
+                        {room.name}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{getTypeLabel(room.type)}</Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{room.capacity} seats</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {room.equipment && room.equipment.length > 0
+                        ? room.equipment.join(', ')
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {room.ratePerHour > 0 ? formatMoney(room.ratePerHour, businessConfig) : 'Included'}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={room.isPublic !== false ? 'secondary' : 'outline'}>
+                        {room.isPublic !== false ? 'Active' : 'Internal'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <DataTableRowActions
+                        onEdit={() => openEdit(room)}
+                        onDelete={() => handleDelete(room.id)}
+                        deleteLabel="Delete Classroom"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
-      <Dialog
-        open={!!editingResource}
-        onOpenChange={(open) => !open && setEditingResource(null)}
-      >
-        <DialogContent>
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit Resource</DialogTitle>
+            <DialogTitle>{editingRoom ? 'Edit Classroom' : 'Add Classroom'}</DialogTitle>
+            <DialogDescription>
+              Set capacity, equipment, and optional rental rate for this teaching room.
+            </DialogDescription>
           </DialogHeader>
-          {editingResource && (
-            <ResourceForm
-              resourceToEdit={editingResource}
-              onSuccess={() => setEditingResource(null)}
-              onOpenManageTypes={() => setIsManageTypesOpen(true)}
-            />
-          )}
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="room-name">Room Name *</Label>
+              <Input
+                id="room-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., Room 101 — Cambridge, Coaching Pod A"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Room Type</Label>
+                <Select value={type} onValueChange={(v) => setType(v as ClassroomType)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CLASSROOM_TYPES.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="room-cap">Capacity (Seats)</Label>
+                <Input
+                  id="room-cap"
+                  type="number"
+                  min={1}
+                  value={capacity}
+                  onChange={(e) => setCapacity(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="room-rate">
+                  Optional Rate/Hr ({businessConfig.currency.symbol})
+                </Label>
+                <Input
+                  id="room-rate"
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={ratePerHour}
+                  onChange={(e) => setRatePerHour(Number(e.target.value))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="room-color">Calendar Color</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="room-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    className="w-12 h-9 p-1 cursor-pointer"
+                  />
+                  <Input
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="room-equip">Equipment (comma-separated)</Label>
+              <Input
+                id="room-equip"
+                value={equipment}
+                onChange={(e) => setEquipment(e.target.value)}
+                placeholder="Whiteboard, Projector, Audio Speakers"
+              />
+            </div>
+
+            <div className="flex items-center justify-between border rounded-lg p-3">
+              <Label htmlFor="room-public" className="text-sm">
+                Active for Class Assignment
+              </Label>
+              <Switch id="room-public" checked={isPublic} onCheckedChange={setIsPublic} />
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {editingRoom ? 'Save Changes' : 'Create Room'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
-
-      <ResourceTypesManagerDialog
-        open={isManageTypesOpen}
-        onOpenChange={setIsManageTypesOpen}
-      />
     </div>
   );
 }

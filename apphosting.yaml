@@ -1,9 +1,51 @@
 # apphosting.yaml
-# Specifies the configuration for the App Hosting backend.
+# Cloud Run service & public build/runtime env configuration for Firebase App Hosting.
 
-# The command that starts the server.
-run: npm run start
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  minInstances: 0
+  maxInstances: 10
+  concurrency: 80
 
-# The command that builds the app.
-build: npm run build
-
+env:
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: AIzaSyBlWc_3oNzvZjAw6x1zMUbb4fx4MXcfv3g
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: english-center-pos-sandbox.firebaseapp.com
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: english-center-pos-sandbox
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: english-center-pos-sandbox.firebasestorage.app
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: "173867639426"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: 1:173867639426:web:8838dd13d20951e2fa4a9b
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_ADMIN_EMAILS
+    value: learn@lancercommunities.com,admin@englishsandbox.demo
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_SANDBOX_MODE
+    value: "true"
+    availability:
+      - BUILD
+      - RUNTIME

@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useFirestore, useUser } from '@/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import type { Member } from '@/lib/types';
@@ -27,16 +27,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useCollection, useMemoFirebase } from '@/firebase';
-import type { Product } from '@/lib/types';
+import { useBusinessSettings } from '@/lib/use-business-settings';
 
 const formSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
   email: z.string().email({ message: 'Please enter a valid email.' }).optional().or(z.literal('')),
   phone: z.string().optional(),
   address: z.string().optional(),
+  currentLevel: z.string().optional(),
   matriculeFiscale: z.string().optional(),
-  passType: z.string().optional(),
 });
 
 interface NewMemberFormProps {
@@ -48,13 +47,7 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
   const firestore = useFirestore();
   const { user } = useUser();
   const { toast } = useToast();
-
-  const productsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, 'saleableItems'), orderBy('name', 'asc'));
-  }, [firestore]);
-
-  const { data: products } = useCollection<Product>(productsQuery);
+  const { config: businessConfig } = useBusinessSettings();
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -63,8 +56,8 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
       email: '',
       phone: '',
       address: '',
+      currentLevel: '',
       matriculeFiscale: '',
-      passType: '',
     },
   });
 
@@ -73,7 +66,7 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Cannot create member. User not authenticated.',
+        description: 'Cannot create student. User not authenticated.',
       });
       return;
     }
@@ -81,27 +74,28 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
     setIsLoading(true);
     try {
       const membersRef = collection(firestore, 'members');
-      
       const newMemberData = {
         ...values,
+        email: (values.email || '').trim().toLowerCase(),
+        role: 'student' as const,
+        studentStatus: 'active' as const,
         createdAt: serverTimestamp(),
       };
-      
+
       const docRef = await addDoc(membersRef, newMemberData);
 
       toast({
-        title: 'Member Created',
+        title: 'Student Created',
         description: `${values.name} has been added successfully.`,
       });
 
-      onMemberCreated({ id: docRef.id, ...newMemberData, name: values.name || '', email: values.email || '' });
+      onMemberCreated({ id: docRef.id, ...newMemberData, name: values.name || '', email: newMemberData.email });
       form.reset();
-
     } catch (error) {
-      console.error('Error creating member:', error);
+      console.error('Error creating student:', error);
       toast({
         variant: 'destructive',
-        title: 'Failed to create member',
+        title: 'Failed to create student',
         description: error instanceof Error ? error.message : 'An unknown error occurred.',
       });
     } finally {
@@ -119,51 +113,79 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
             <FormItem>
               <FormLabel>Full Name</FormLabel>
               <FormControl>
-                <Input placeholder="John Doe" {...field} />
+                <Input placeholder="Student full name" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-        <FormField
-          control={form.control}
-          name="email"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Email (Optional)</FormLabel>
-              <FormControl>
-                <Input placeholder="user@example.com" {...field} type="email" />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="phone"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Phone (Optional)</FormLabel>
-              <FormControl>
-                <Input placeholder="555-1234" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="matriculeFiscale"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Matricule Fiscale (Optional)</FormLabel>
-              <FormControl>
-                <Input placeholder="Tax ID" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="email"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Email (Optional)</FormLabel>
+                <FormControl>
+                  <Input placeholder="student@example.com" {...field} type="email" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="phone"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Phone (Optional)</FormLabel>
+                <FormControl>
+                  <Input placeholder="+1 000 000 0000" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="currentLevel"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Placement Level (Optional)</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value || ''}>
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select level" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {businessConfig.academic.levels.map((lvl) => (
+                      <SelectItem key={lvl} value={lvl}>
+                        {lvl}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="matriculeFiscale"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Tax / Billing ID (Optional)</FormLabel>
+                <FormControl>
+                  <Input placeholder="For corporate billing" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
         <FormField
           control={form.control}
           name="address"
@@ -171,39 +193,14 @@ export function NewMemberForm({ onMemberCreated }: NewMemberFormProps) {
             <FormItem>
               <FormLabel>Address (Optional)</FormLabel>
               <FormControl>
-                <Textarea placeholder="123 Main St, Anytown, USA" {...field} />
+                <Textarea placeholder="123 Main St, City, Country" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-        <FormField
-          control={form.control}
-          name="passType"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Pass Type (Optional)</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a pass type" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="None">None</SelectItem>
-                  {products?.map((product) => (
-                    <SelectItem key={product.id} value={product.name}>
-                      {product.name} ({product.type})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
         <Button type="submit" className="w-full" disabled={isLoading}>
-          {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Create Member'}
+          {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Create Student'}
         </Button>
       </form>
     </Form>

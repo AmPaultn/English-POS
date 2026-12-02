@@ -392,7 +392,7 @@ export function QuoteBuilder({ members, products, onQuoteCreated, quoteToEdit, m
                         <FormItem className="md:col-span-2">
                           <FormLabel>Description</FormLabel>
                           <FormControl>
-                            <Input {...field} placeholder="e.g., Monthly Subscription, Coworking Pass" />
+                            <Input {...field} placeholder="e.g., B2 Group Tuition, 1-on-1 Coaching Plan" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>

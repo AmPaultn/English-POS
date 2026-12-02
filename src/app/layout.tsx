@@ -9,14 +9,14 @@ import { firebaseConfig } from '@/firebase/config';
 import { APP_CONFIG } from '@/lib/app-config';
 
 export const viewport: Viewport = {
-  themeColor: '#0f172a',
+  themeColor: '#FAF8F5',
 };
 
 // HIGHLY OPTIMIZED SEO METADATA
 export const metadata: Metadata = {
-  title: `${APP_CONFIG.business.name} | Coworking Space & POS`,
-  description: `${APP_CONFIG.business.tagline} Flexible open spaces, private offices, and meeting rooms.`,
-  keywords: 'coworking space, shared office, private desk, meeting room, pos system',
+  title: `${APP_CONFIG.business.name} | English Center Management & POS`,
+  description: `${APP_CONFIG.business.tagline} Courses, 1-on-1 coaching, attendance tracking, and tuition billing.`,
+  keywords: 'english center management, language school pos, coaching, attendance tracking, student portal',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
@@ -43,9 +43,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
+          rel="stylesheet"
+        />
       </head>
-      <body className={cn('font-body antialiased bg-slate-50')}>
+      <body className={cn('font-body antialiased bg-[#FAF8F5] text-slate-900')}>
         <FirebaseClientProvider firebaseConfig={firebaseConfig}>
           <AuthLayout>{children}</AuthLayout>
           <Toaster />

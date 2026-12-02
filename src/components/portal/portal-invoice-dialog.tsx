@@ -26,7 +26,7 @@ export function PortalInvoiceDialog({
   invoice,
   member,
 }: PortalInvoiceDialogProps) {
-  const [lang, setLang] = useState<'en' | 'fr'>('fr');
+  const [lang, setLang] = useState<'en' | 'fr'>('en');
 
   const handlePrint = () => {
     const printContent = document.getElementById('portal-invoice-to-print');

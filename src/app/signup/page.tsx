@@ -12,8 +12,35 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
-import { APP_CONFIG } from '@/lib/app-config';
+import { useBusinessSettings } from '@/lib/use-business-settings';
 import { createUserWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+
+async function tryLinkTeacherAccount(
+    firestore: ReturnType<typeof useFirestore>,
+    uid: string,
+    email: string,
+    phone?: string
+): Promise<boolean> {
+    if (!firestore) return false;
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return false;
+
+    const staffSnap = await getDocs(
+        query(collection(firestore, 'staff'), where('email', '==', normalizedEmail))
+    );
+    const teacherDoc = staffSnap.docs.find((snap) => {
+        const data = snap.data();
+        return data.role === 'teacher' && data.isActive !== false;
+    });
+
+    if (!teacherDoc) return false;
+
+    await updateDoc(doc(firestore, 'staff', teacherDoc.id), {
+        authUid: uid,
+        ...(phone?.trim() ? { phone: phone.trim() } : {}),
+    });
+    return true;
+}
 
 function SignupFormInner() {
     const [name, setName] = useState('');
@@ -24,11 +51,13 @@ function SignupFormInner() {
     
     const router = useRouter();
     const searchParams = useSearchParams();
-    const productId = searchParams.get('productId');
+    const productId = searchParams.get('productId') || searchParams.get('product');
+    const isTeacherInvite = searchParams.get('role') === 'teacher';
     
     const auth = useAuth();
     const firestore = useFirestore();
     const { toast } = useToast();
+    const { config: businessConfig } = useBusinessSettings();
 
     // EMAIL & PASSWORD SIGN UP
     const handleSignup = async (e: React.FormEvent) => {
@@ -39,6 +68,17 @@ function SignupFormInner() {
         try {
             const userCred = await createUserWithEmailAndPassword(auth, email, password);
             await updateProfile(userCred.user, { displayName: name });
+
+            // Check Teacher Invite / Pre-registered Teacher Email first
+            const isLinkedTeacher = await tryLinkTeacherAccount(firestore, userCred.user.uid, email, phone);
+            if (isLinkedTeacher) {
+                toast({
+                    title: 'Teacher Account Activated!',
+                    description: `Welcome to ${businessConfig.business.name} Teacher Portal.`,
+                });
+                router.push('/teacher');
+                return;
+            }
             
             // SMART LINKING
             const membersRef = collection(firestore, 'members');
@@ -68,12 +108,14 @@ function SignupFormInner() {
                     name,
                     email: email.toLowerCase(),
                     phone,
+                    role: 'student',
+                    studentStatus: 'active',
                     loyaltyPoints: 0,
                     createdAt: serverTimestamp()
                 });
             }
 
-            // PASS RESERVATION
+            // ENROLLMENT INTEREST / FEE RESERVATION
             if (productId) {
                 const productRef = doc(firestore, 'saleableItems', productId);
                 const productSnap = await getDoc(productRef);
@@ -87,16 +129,21 @@ function SignupFormInner() {
                         memberName: name,
                         phone: phone,
                         amount: productData.price,
-                        description: `Pass Reservation: ${productData.name}`,
+                        description: `Enrollment Request: ${productData.name}`,
                         paymentMethod: 'Pending',
                         status: 'pending',
                         timestamp: serverTimestamp(),
                         cart: [{ productId, name: productData.name, quantity: 1, price: productData.price }]
                     });
-                    toast({ title: "Account & Pass Reserved!", description: "Please pay at the front desk to activate your pass." });
+                    toast({ title: "Account & Enrollment Requested!", description: "Please complete tuition payment at the center desk." });
                 }
+            } else if (isTeacherInvite) {
+                toast({
+                    title: 'Signed In as Student',
+                    description: 'No active teacher profile matched this email. Ask your admin to verify your teacher email.',
+                });
             } else {
-                toast({ title: existingMemberId ? "Account Linked!" : "Account Created", description: `Welcome to ${APP_CONFIG.business.name}!` });
+                toast({ title: existingMemberId ? "Account Linked!" : "Account Created", description: `Welcome to ${businessConfig.business.name}!` });
             }
 
             router.push('/portal');
@@ -116,7 +163,17 @@ function SignupFormInner() {
         try {
             const userCred = await signInWithPopup(auth, provider);
             const userEmail = userCred.user.email?.toLowerCase() || '';
-            const userName = userCred.user.displayName || 'Member';
+            const userName = userCred.user.displayName || 'Student';
+
+            const isLinkedTeacher = await tryLinkTeacherAccount(firestore, userCred.user.uid, userEmail);
+            if (isLinkedTeacher) {
+                toast({
+                    title: 'Teacher Account Activated!',
+                    description: `Welcome to ${businessConfig.business.name} Teacher Portal.`,
+                });
+                router.push('/teacher');
+                return;
+            }
 
             // SMART LINKING
             const membersRef = collection(firestore, 'members');
@@ -132,7 +189,9 @@ function SignupFormInner() {
                 await updateDoc(doc(firestore, 'members', existingMemberId), {
                     authUid: userCred.user.uid,
                     name: userName,
-                    email: userEmail
+                    email: userEmail,
+                    role: 'student',
+                    studentStatus: 'active',
                 });
             } else {
                 await setDoc(doc(firestore, 'members', userCred.user.uid), {
@@ -140,7 +199,9 @@ function SignupFormInner() {
                     authUid: userCred.user.uid,
                     name: userName,
                     email: userEmail,
-                    phone: '', // Users can add this later in settings if they use Google
+                    phone: '',
+                    role: 'student',
+                    studentStatus: 'active',
                     loyaltyPoints: 0,
                     createdAt: serverTimestamp()
                 });
@@ -155,7 +216,7 @@ function SignupFormInner() {
                         memberId: existingMemberId || userCred.user.uid,
                         memberName: userName,
                         amount: productData.price,
-                        description: `Pass Reservation: ${productData.name}`,
+                        description: `Enrollment Request: ${productData.name}`,
                         paymentMethod: 'Pending',
                         status: 'pending',
                         timestamp: serverTimestamp(),
@@ -164,7 +225,14 @@ function SignupFormInner() {
                 }
             }
 
-            toast({ title: existingMemberId ? "Account Linked!" : "Success", description: "Signed up with Google!" });
+            if (isTeacherInvite) {
+                toast({
+                    title: 'Signed In as Student',
+                    description: 'No active teacher profile matched your Google email. Ask your admin to link it in Teachers.',
+                });
+            } else {
+                toast({ title: existingMemberId ? "Account Linked!" : "Success", description: "Signed up with Google!" });
+            }
             router.push('/portal');
         } catch (error: any) {
             toast({ variant: "destructive", title: "Error", description: error.message });
@@ -175,9 +243,14 @@ function SignupFormInner() {
 
     return (
         <form onSubmit={handleSignup} className="space-y-4">
+            {isTeacherInvite && (
+                <div className="bg-indigo-50 text-indigo-900 p-3 rounded-lg text-sm font-medium border border-indigo-200 mb-4">
+                    <strong>Teacher Account Setup:</strong> Sign up using the email your center admin registered for you to access the Teacher Dashboard.
+                </div>
+            )}
             {productId && (
                 <div className="bg-primary/10 text-primary p-3 rounded-lg text-sm font-semibold border border-primary/20 mb-4">
-                    🎉 You are reserving a workspace pass! Create your account to continue.
+                    Create your student account to complete enrollment.
                 </div>
             )}
             <div className="space-y-2">
@@ -215,13 +288,15 @@ function SignupFormInner() {
 }
 
 export default function SignupPage() {
+    const { config: businessConfig } = useBusinessSettings();
+
     return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
             <Card className="w-full max-w-md shadow-2xl border-0 rounded-2xl">
                 <CardHeader className="space-y-3 items-center text-center pt-8">
                     <Logo className="w-14 h-14 text-primary" />
                     <CardTitle className="text-2xl font-black tracking-tight">Create an Account</CardTitle>
-                    <CardDescription className="text-sm font-medium">Join {APP_CONFIG.business.name} to manage your bookings and memberships.</CardDescription>
+                    <CardDescription className="text-sm font-medium">Join {businessConfig.business.name} to access your courses, coaching schedule, and attendance.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <Suspense fallback={<div className="flex justify-center p-8"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>}>

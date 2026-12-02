@@ -4,7 +4,7 @@ import {
     Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import { APP_CONFIG } from '@/lib/app-config';
+import { APP_CONFIG, formatMoney } from '@/lib/app-config';
 import { useBusinessSettings } from '@/lib/use-business-settings';
 
 interface InvoiceDocumentProps {
@@ -23,30 +23,30 @@ const T = {
         mf:                  'Tax ID:',
         designation:         'Description',
         qty:                 'Qty',
-        unitPriceHT:         'Unit Price (HT)',
-        montantHT:           'Amount (HT)',
-        tvaRate:             'VAT',
+        unitPriceHT:         'Unit Price (Excl. Tax)',
+        montantHT:           'Amount (Excl. Tax)',
+        tvaRate:             'Tax',
         /* Totals */
-        montantBrutHT:       'Gross Amount (HT)',
+        montantBrutHT:       'Subtotal (Excl. Tax)',
         remise:              'Discount',
-        netCommercialHT:     'Net Amount (HT)',
-        tva:                 'VAT',
-        totalTTC:            'Total (TTC)',
+        netCommercialHT:     'Net Subtotal (Excl. Tax)',
+        tva:                 'Tax',
+        totalTTC:            'Total (Incl. Tax)',
         totalApresRetenue:   'Total after withholding',
-        timbreFiscal:        'Fiscal Stamp',
-        rs:                  'Withholding Tax (RS)',
+        timbreFiscal:        'Admin / Stamp Fee',
+        rs:                  'Withholding Tax',
         netAPayer:           'Net to Pay',
         taxExempt:           'TAX EXEMPT',
-        thankYou:            'Thank you for your business!',
-        arrete: (amt: string) => `This invoice is settled for the sum of ${amt} ${APP_CONFIG.currency.code}.`,
-        /* Payment Status & Acquit (Tunisian Standard) */
+        thankYou:            'Thank you for learning with us!',
+        arrete: (amt: string, currencyCode: string) => `Total amount due on this invoice: ${amt} ${currencyCode}.`,
+        /* Payment Status */
         statusPaid:          'PAID',
         statusUnpaid:        'UNPAID',
         statusOverdue:       'OVERDUE',
         statusDraft:         'DRAFT',
         receiptedInvoice:    'RECEIPTED INVOICE',
         paymentPending:      'PAYMENT PENDING',
-        mentionAcquit:       'Payment Settlement & Discharge',
+        mentionAcquit:       'Payment Settlement & Confirmation',
         settledOn:           'Settled on:',
         paymentMode:         'Payment Method:',
         paymentRef:          'Reference / Memo:',
@@ -55,14 +55,14 @@ const T = {
         paymentTerms:        'Payment Terms & Deadline',
         paymentDueBy:        'To be settled on or before:',
         payableTo:           'Payable to:',
-        paymentModesAccepted:'Accepted methods: Bank Transfer, Check, Cash.',
+        paymentModesAccepted:'Accepted methods: Bank Transfer, Check, Cash, Card.',
     },
     fr: {
         invoice:             'FACTURE',
         billTo:              'Facturer à :',
         invoiceDate:         'Date de facturation :',
         dueDate:             'Date d\'échéance :',
-        mf:                  'M.F. :',
+        mf:                  'ID Fiscal :',
         designation:         'Désignation',
         qty:                 'Qté',
         unitPriceHT:         'P.U. HT',
@@ -75,13 +75,13 @@ const T = {
         tva:                 'TVA',
         totalTTC:            'Total TTC',
         totalApresRetenue:   'Total après retenue',
-        timbreFiscal:        'Timbre fiscal',
+        timbreFiscal:        'Frais de timbre',
         rs:                  'Retenue à la source',
         netAPayer:           'Net à payer',
         taxExempt:           'EXONÉRÉ DE TVA',
         thankYou:            'Merci pour votre confiance !',
-        arrete: (amt: string) => `Arrêté la présente facture à la somme de ${amt} ${APP_CONFIG.currency.code}.`,
-        /* Payment Status & Acquit (Tunisian Standard) */
+        arrete: (amt: string, currencyCode: string) => `Arrêté la présente facture à la somme de ${amt} ${currencyCode}.`,
+        /* Payment Status */
         statusPaid:          'PAYÉE',
         statusUnpaid:        'NON PAYÉE',
         statusOverdue:       'ÉCHUE',
@@ -130,8 +130,7 @@ function getDisplayDate(timestamp: any, locale: string) {
 }
 
 /** Format amount with configured decimals */
-function fmt(n: number, lang: 'en' | 'fr') {
-    const decimals = APP_CONFIG.currency.decimals;
+function fmt(n: number, lang: 'en' | 'fr', decimals: number) {
     return lang === 'fr'
         ? n.toLocaleString('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
         : n.toFixed(decimals);
@@ -140,6 +139,9 @@ function fmt(n: number, lang: 'en' | 'fr') {
 /* ─── Component ────────────────────────────────────────────────── */
 export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps) {
     const { config: businessConfig } = useBusinessSettings();
+    const decimals = businessConfig.currency.decimals ?? 2;
+    const currencyCode = businessConfig.currency.code || 'USD';
+    const taxLabel = businessConfig.tax.label || 'Tax';
     const BUSINESS = {
         name:      businessConfig.business.name || APP_CONFIG.business.name,
         legalName: businessConfig.business.legalName || APP_CONFIG.business.legalName,
@@ -149,11 +151,13 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
         mf:        businessConfig.business.taxId || APP_CONFIG.business.taxId,
     };
     const t = T[lang];
-    const locale = lang === 'fr' ? 'fr-TN' : 'en-US';
+    const locale = lang === 'fr'
+        ? (businessConfig.business.locale?.startsWith('fr') ? businessConfig.business.locale : 'fr-FR')
+        : (businessConfig.business.locale || 'en-US');
 
     const isTaxExempt      = !!invoice.taxExempt;
     const pricesIncludeTax = !!invoice.pricesIncludeTax;
-    const taxRate          = isTaxExempt ? 0 : (invoice.taxRate ?? 0.19);
+    const taxRate          = isTaxExempt ? 0 : (invoice.taxRate ?? businessConfig.tax.defaultRate ?? 0);
     const taxPct           = Math.round(taxRate * 100);
 
     /* stored calculated values */
@@ -184,8 +188,8 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
         : Math.max(0, grossHT - discount);
     const totalApresRetenue = total - rsAmount; // TTC after RS, before timbre
 
-    /* Net à Payer formatted for «Arrêté» sentence */
-    const netStr = fmt(netAPayer, lang);
+    /* Net to Pay formatted for summary statement */
+    const netStr = fmt(netAPayer, lang, decimals);
 
     const isPaid = invoice.status === 'paid';
     const isOverdue = !isPaid && (
@@ -210,24 +214,13 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
                     <div className="text-right flex flex-col items-end">
                         <h2 className="text-3xl font-black uppercase tracking-widest text-gray-300 leading-none">{t.invoice}</h2>
                         <p className="text-sm font-bold text-gray-700 mt-1">N° {invoice.id}</p>
-                        {invoice.fatooraReference && (
-                            <p className="text-[10px] font-mono text-slate-500 mt-0.5">
-                                Réf. TTN: <span className="font-semibold text-slate-700">{invoice.fatooraReference}</span>
-                            </p>
-                        )}
                         {invoice.convertedFromQuoteId && (
                             <p className="text-[10px] font-mono text-indigo-600 mt-0.5">
-                                Devis source : <span className="font-semibold">{invoice.convertedFromQuoteId}</span>
+                                {lang === 'fr' ? 'Devis source :' : 'Quote Ref:'} <span className="font-semibold">{invoice.convertedFromQuoteId}</span>
                             </p>
                         )}
-                        {invoice.digigoStatus === 'signed' && (
-                            <div className="mt-1 inline-flex items-center gap-1.5 border border-cyan-600/60 bg-cyan-50 px-2 py-0.5 rounded text-cyan-900 text-[10px] font-bold shadow-2xs">
-                                <span className="h-1.5 w-1.5 rounded-full bg-cyan-600"></span>
-                                Signé via TunTrust DigiGo
-                            </div>
-                        )}
 
-                        {/* Tunisian Standard Status Stamp */}
+                        {/* Invoice Status Stamp */}
                         {isPaid ? (
                             <div className="mt-1.5 inline-flex flex-col items-center justify-center border-2 border-emerald-700 bg-emerald-50/70 px-2.5 py-0.5 rounded shadow-xs text-emerald-800 select-none">
                                 <span className="text-[11px] font-black tracking-widest uppercase flex items-center gap-1">
@@ -297,11 +290,11 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
                                     <TableRow key={index} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
                                         <TableCell className="py-1.5 text-xs">{item.description}</TableCell>
                                         <TableCell className="text-center py-1.5 text-xs">{item.quantity}</TableCell>
-                                        <TableCell className="text-right py-1.5 font-mono text-xs">{fmt(unitPriceHT, lang)}</TableCell>
+                                        <TableCell className="text-right py-1.5 font-mono text-xs">{fmt(unitPriceHT, lang, decimals)}</TableCell>
                                         <TableCell className="text-center py-1.5 text-gray-500 text-xs">
                                             {isTaxExempt ? '—' : `${taxPct}%`}
                                         </TableCell>
-                                        <TableCell className="text-right py-1.5 font-mono font-semibold text-xs">{fmt(lineTotal, lang)}</TableCell>
+                                        <TableCell className="text-right py-1.5 font-mono font-semibold text-xs">{fmt(lineTotal, lang, decimals)}</TableCell>
                                     </TableRow>
                                 );
                             })}
@@ -391,9 +384,9 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
                             </div>
                         )}
 
-                        {/* Arrêté / Closing Statement */}
+                        {/* Closing Statement */}
                         <div className="px-2.5 py-1.5 border border-gray-300 bg-gray-50 rounded text-[11px] text-gray-700 italic">
-                            {t.arrete(netStr)}
+                            {t.arrete(netStr, currencyCode)}
                         </div>
                     </div>
 
@@ -406,76 +399,48 @@ export function InvoiceDocument({ invoice, member, lang }: InvoiceDocumentProps)
                         )}
                         <table className="w-full text-xs">
                             <tbody>
-                                {/* 1. Montant brut HT (before discount, before tax) */}
-                                <TotalRow label={t.montantBrutHT} value={fmt(grossHT, lang)} />
+                                {/* 1. Gross Amount (before discount, before tax) */}
+                                <TotalRow label={t.montantBrutHT} value={fmt(grossHT, lang, decimals)} />
 
-                                {/* 2. Remise (if any) */}
+                                {/* 2. Discount (if any) */}
                                 {discount > 0 && (
-                                    <TotalRow label={t.remise} value={`- ${fmt(discount, lang)}`} red />
+                                    <TotalRow label={t.remise} value={`- ${fmt(discount, lang, decimals)}`} red />
                                 )}
 
-                                {/* 3. Net commercial HT (after discount, = tax base) */}
+                                {/* 3. Net Amount (after discount, = tax base) */}
                                 {discount > 0 && (
-                                    <TotalRow label={t.netCommercialHT} value={fmt(netCommercialHT, lang)} borderTop dashed />
+                                    <TotalRow label={t.netCommercialHT} value={fmt(netCommercialHT, lang, decimals)} borderTop dashed />
                                 )}
 
-                                {/* 4. TVA */}
+                                {/* 4. Tax */}
                                 {!isTaxExempt && (
-                                    <TotalRow label={`${t.tva} (${taxPct}%)`} value={fmt(tax, lang)} />
+                                    <TotalRow label={`${taxLabel} (${taxPct}%)`} value={fmt(tax, lang, decimals)} />
                                 )}
 
-                                {/* 5. Total TTC */}
-                                <TotalRow label={t.totalTTC} value={fmt(total, lang)} bold borderTop />
+                                {/* 5. Total Incl. Tax */}
+                                <TotalRow label={t.totalTTC} value={fmt(total, lang, decimals)} bold borderTop />
 
-                                {/* 6. Retenue à la source (if applicable) */}
+                                {/* 6. Withholding (if applicable) */}
                                 {applyRS && (
-                                    <TotalRow label={`${t.rs} (${rsRate}%)`} value={`- ${fmt(rsAmount, lang)}`} red />
+                                    <TotalRow label={`${t.rs} (${rsRate}%)`} value={`- ${fmt(rsAmount, lang, decimals)}`} red />
                                 )}
 
-                                {/* 7. Total après retenue = TTC − RS */}
+                                {/* 7. Total after withholding */}
                                 {applyRS && (
-                                    <TotalRow label={t.totalApresRetenue} value={fmt(totalApresRetenue, lang)} borderTop dashed />
+                                    <TotalRow label={t.totalApresRetenue} value={fmt(totalApresRetenue, lang, decimals)} borderTop dashed />
                                 )}
 
-                                {/* 8. Timbre fiscal (if > 0) */}
+                                {/* 8. Stamp / Admin fee (if > 0) */}
                                 {timbre > 0 && (
-                                    <TotalRow label={t.timbreFiscal} value={`+ ${fmt(timbre, lang)}`} />
+                                    <TotalRow label={t.timbreFiscal} value={`+ ${fmt(timbre, lang, decimals)}`} />
                                 )}
 
-                                {/* 9. Net à Payer — always last */}
-                                <TotalRow label={t.netAPayer} value={`${fmt(netAPayer, lang)} TND`} bold bigBorderTop final />
+                                {/* 9. Net to Pay — always last */}
+                                <TotalRow label={t.netAPayer} value={formatMoney(netAPayer, businessConfig)} bold bigBorderTop final />
                             </tbody>
                         </table>
                     </div>
                 </div>
-
-                {/* ── TunTrust DigiGo Qualified Electronic Signature Stamp (Compact Footer Bar) ── */}
-                {invoice.digigoStatus === 'signed' && (
-                    <div className="mb-2.5 border border-cyan-700/80 bg-cyan-50/50 rounded-md p-2 text-[10px]">
-                        <div className="flex flex-wrap justify-between items-center gap-2">
-                            <div className="flex items-center gap-1.5">
-                                <span className="h-2 w-2 rounded-full bg-cyan-600"></span>
-                                <span className="font-extrabold text-cyan-950 uppercase tracking-wider">
-                                    Cachet Électronique Qualifié TunTrust DigiGo
-                                </span>
-                                <span className="font-bold text-cyan-800 uppercase text-[8px] tracking-widest border border-cyan-300 bg-cyan-100 px-1.5 py-0.2 rounded">
-                                    ✓ PAdES-BASELINE-B
-                                </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-3 text-slate-700">
-                                <span><strong>Signé par:</strong> {invoice.digigoSignerName || 'Authorized Signatory'}</span>
-                                <span><strong>Date:</strong> {getDisplayDate(invoice.digigoSignedAt, locale)}</span>
-                                <span><strong>Cert:</strong> <span className="font-mono font-bold text-cyan-800">{invoice.digigoCertSerial || 'N/A'}</span></span>
-                            </div>
-                        </div>
-                        {invoice.digigoHash && (
-                            <div className="mt-1 pt-1 border-t border-cyan-200/60 flex items-center justify-between text-[9px] text-gray-600 font-mono">
-                                <span className="truncate max-w-[82%]">SHA-256 : {invoice.digigoHash}</span>
-                                <span className="font-bold text-cyan-900">Certifié Conforme</span>
-                            </div>
-                        )}
-                    </div>
-                )}
 
                 {/* ── Bottom Company Line ── */}
                 <div className="text-center text-[11px] text-gray-400 border-t pt-2 flex flex-col sm:flex-row items-center justify-between gap-1">

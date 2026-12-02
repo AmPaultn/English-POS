@@ -34,6 +34,13 @@ export function useBusinessSettings(): { config: AppConfig; isLoading: boolean }
               ...APP_CONFIG.tax,
               ...(data.tax || {}),
             },
+            academic: {
+              ...APP_CONFIG.academic,
+              ...(data.academic || {}),
+              levels: Array.isArray(data.academic?.levels) && data.academic.levels.length > 0
+                ? data.academic.levels
+                : APP_CONFIG.academic.levels,
+            },
           });
         } else {
           setConfig(APP_CONFIG);

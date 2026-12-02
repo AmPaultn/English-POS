@@ -80,11 +80,11 @@ export function SelectCustomerDialog({ children, onClientSelect, open, onOpenCha
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-[625px] h-[70vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>{showNewMemberForm ? 'Create New Member' : 'Select Customer'}</DialogTitle>
+          <DialogTitle>{showNewMemberForm ? 'Create New Student' : 'Select Student'}</DialogTitle>
           <DialogDescription>
             {showNewMemberForm 
-                ? 'Add a new member to your system.' 
-                : 'Search for an existing member to attach to the sale.'
+                ? 'Add a new student to your center.' 
+                : 'Search for an existing student to attach to the sale.'
             }
           </DialogDescription>
         </DialogHeader>
@@ -113,8 +113,8 @@ export function SelectCustomerDialog({ children, onClientSelect, open, onOpenCha
                     )}
                     {!isLoading && !filteredMembers?.length && (
                     <div className="text-center py-10">
-                        <p>No members found.</p>
-                        <p className="text-sm text-muted-foreground">Try a different search term or create a new member.</p>
+                        <p>No students found.</p>
+                        <p className="text-sm text-muted-foreground">Try a different search term or create a new student.</p>
                     </div>
                     )}
                     <div className="space-y-2">
@@ -149,7 +149,7 @@ export function SelectCustomerDialog({ children, onClientSelect, open, onOpenCha
                 variant="outline"
                 onClick={() => setShowNewMemberForm(!showNewMemberForm)}
             >
-                {showNewMemberForm ? 'Back to Search' : <><UserPlus className="mr-2" /> New Member</>}
+                {showNewMemberForm ? 'Back to Search' : <><UserPlus className="mr-2" /> New Student</>}
             </Button>
         </DialogFooter>
       </DialogContent>

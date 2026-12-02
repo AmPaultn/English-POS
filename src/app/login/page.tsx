@@ -22,11 +22,12 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useAuth, useUser } from '@/firebase';
+import { useUserRole } from '@/hooks/use-user-role';
+import { useBusinessSettings } from '@/lib/use-business-settings';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
-import { APP_CONFIG } from '@/lib/app-config';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 
@@ -35,11 +36,36 @@ const formSchema = z.object({
   password: z.string().min(1, { message: 'Password is required.' }),
 });
 
+const isSandboxMode = process.env.NEXT_PUBLIC_SANDBOX_MODE === 'true';
+
+const SANDBOX_ACCOUNTS = [
+  {
+    label: 'Admin Demo',
+    role: 'Center Owner / Admin',
+    email: 'admin@englishsandbox.demo',
+    password: 'SandboxAdmin2026!',
+  },
+  {
+    label: 'Teacher Demo',
+    role: 'Instructor Roster & Tasks',
+    email: 'teacher@englishsandbox.demo',
+    password: 'SandboxTeacher2026!',
+  },
+  {
+    label: 'Student Demo',
+    role: 'Learner Portal & Billing',
+    email: 'student@englishsandbox.demo',
+    password: 'SandboxStudent2026!',
+  },
+] as const;
+
 function LoginFormContent() {
   const [isLoading, setIsLoading] = useState(false);
   const auth = useAuth();
   const { toast } = useToast();
   const { user } = useUser();
+  const { isAdmin, isTeacher, isRoleLoading } = useUserRole();
+  const { config: businessConfig } = useBusinessSettings();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -52,38 +78,39 @@ function LoginFormContent() {
   });
 
   useEffect(() => {
-    // If a user is logged in, send them straight to the intended destination or dashboard
-    if (user) {
-      const adminEmails = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase());
-      const isAdmin = adminEmails.includes(user.email?.toLowerCase() || '');
-
+    if (user && !isRoleLoading) {
+      const defaultDest = isAdmin ? '/dashboard' : isTeacher ? '/teacher' : '/portal';
       const redirectParam = searchParams.get('redirect');
       const isSafeRedirect = Boolean(
         redirectParam &&
-        redirectParam.startsWith('/') &&
-        !redirectParam.startsWith('//') &&
-        !redirectParam.startsWith('/login') &&
-        !redirectParam.startsWith('/signup')
+          redirectParam.startsWith('/') &&
+          !redirectParam.startsWith('//') &&
+          !redirectParam.startsWith('/login') &&
+          !redirectParam.startsWith('/signup')
       );
 
       if (isSafeRedirect && redirectParam) {
         const isPortalPage = redirectParam.startsWith('/portal');
-        const isPublicPage = redirectParam.startsWith('/forgot-password') ||
-                             redirectParam.startsWith('/book') ||
-                             redirectParam.startsWith('/display') ||
-                             redirectParam.startsWith('/staff') ||
-                             redirectParam === '/';
+        const isTeacherPage = redirectParam.startsWith('/teacher');
+        const isPublicPage =
+          redirectParam.startsWith('/forgot-password') ||
+          redirectParam.startsWith('/staff') ||
+          redirectParam === '/';
 
-        if (!isAdmin && !isPortalPage && !isPublicPage) {
-          router.push('/portal');
+        if (isAdmin) {
+          router.replace(redirectParam);
+        } else if (isTeacher) {
+          router.replace(
+            isTeacherPage || isPortalPage || isPublicPage ? redirectParam : '/teacher'
+          );
         } else {
-          router.push(redirectParam);
+          router.replace(isPortalPage || isPublicPage ? redirectParam : '/portal');
         }
       } else {
-        router.push(isAdmin ? '/dashboard' : '/portal');
+        router.replace(defaultDest);
       }
     }
-  }, [user, router, searchParams]);
+  }, [user, isRoleLoading, isAdmin, isTeacher, router, searchParams]);
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
@@ -129,17 +156,26 @@ function LoginFormContent() {
     }
   };
 
+  const fillSandboxAccount = (email: string, password: string, label: string) => {
+    form.setValue('email', email, { shouldValidate: true });
+    form.setValue('password', password, { shouldValidate: true });
+    toast({
+      title: `${label} filled`,
+      description: 'Click Sign In to explore this portal role.',
+    });
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-muted/40 p-4 gap-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
             <div className="flex items-center gap-2 justify-center mb-4">
                 <Logo />
-                <h1 className="text-3xl font-semibold">{APP_CONFIG.business.name}</h1>
+                <h1 className="text-3xl font-semibold">{businessConfig.business.name}</h1>
             </div>
           <CardTitle className="text-2xl">Login to Your Account</CardTitle>
           <CardDescription>
-            Enter your credentials to access your account.
+            Sign in to your Admin, Teacher, or Student account.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -203,6 +239,36 @@ function LoginFormContent() {
             </p>
         </CardContent>
       </Card>
+
+      {isSandboxMode && (
+        <Card className="w-full max-w-sm border-primary/25 bg-white/95 shadow-sm">
+          <CardHeader className="pb-2.5 pt-4">
+            <CardTitle className="text-sm font-semibold">Sandbox Demo Accounts</CardTitle>
+            <CardDescription className="text-xs">
+              Select a role to prefill credentials, then click Sign In.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-2 pb-4">
+            {SANDBOX_ACCOUNTS.map((acct) => (
+              <Button
+                key={acct.label}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoading}
+                onClick={() => fillSandboxAccount(acct.email, acct.password, acct.label)}
+                className="justify-between h-auto py-2 px-3 text-left"
+              >
+                <div>
+                  <div className="font-semibold text-xs text-slate-900">{acct.label}</div>
+                  <div className="text-[11px] text-muted-foreground">{acct.role}</div>
+                </div>
+                <span className="text-[11px] font-medium text-primary">Use</span>
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

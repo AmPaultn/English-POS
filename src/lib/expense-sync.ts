@@ -4,16 +4,21 @@ import { Expense, Transaction, TransactionCategory, ExpensePaymentMethod } from 
 
 export const REVENUE_CATEGORIES: readonly string[] = [
   'Sales',
-  'Membership Revenue',
-  'Day Pass & Walk-in Revenue',
+  'Tuition Revenue',
+  'Coaching Revenue',
+  'Materials & Exam Fees',
   'Product & Extra Sales',
   'Invoiced Revenue',
+  'Membership Revenue',
+  'Day Pass & Walk-in Revenue',
 ];
 
 export const OPERATING_EXPENSE_CATEGORIES: readonly string[] = [
   'Rent',
   'Utilities',
   'Salaries',
+  'Teacher Salaries',
+  'Teaching Materials',
   'Marketing',
   'Office Supplies',
   'Food & Snacks',

@@ -96,10 +96,67 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
   * {
     @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+.site-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.site-sticky-header-inner {
+  background-color: rgba(250, 248, 245, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(214, 211, 204, 0.45);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.site-sticky-header.is-stuck .site-sticky-header-inner {
+  background-color: rgba(255, 255, 255, 0.94);
+  border-bottom-color: rgba(214, 211, 204, 0.85);
+  box-shadow: 0 10px 30px -12px rgba(21, 29, 41, 0.12);
+}
+
+.text-balance-heading {
+  text-wrap: balance;
+}
+
+.text-pretty-copy {
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes landing-fade-rise {
+      from {
+        opacity: 0;
+        translate: 0 22px;
+      }
+      to {
+        opacity: 1;
+        translate: 0 0;
+      }
+    }
+
+    .reveal-on-scroll {
+      animation: landing-fade-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 28%;
+    }
   }
 }

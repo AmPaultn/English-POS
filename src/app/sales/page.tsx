@@ -23,7 +23,8 @@ import { useState, useMemo } from 'react';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { PrintReceiptDialog } from '@/components/cashbox/print-receipt-dialog';
 import { getNextInvoiceNumber } from '@/lib/invoice-helpers';
-import { addDays, addWeeks, addMonths } from 'date-fns';
+import { useBusinessSettings } from '@/lib/use-business-settings';
+import { formatMoney } from '@/lib/app-config';
 
 const PAGE_SIZE = 30;
 
@@ -31,6 +32,7 @@ export default function SalesPage() {
     const firestore = useFirestore();
     const { user } = useUser();
     const { toast } = useToast();
+    const { config: businessConfig } = useBusinessSettings();
     
     // Pagination & State
     const [isRefunding, setIsRefunding] = useState(false);
@@ -129,34 +131,7 @@ export default function SalesPage() {
                 });
             }
 
-            // 3. Activate the Member's Pass
-            if (pendingSaleToComplete.memberId && pendingSaleToComplete.cart?.[0]?.productId) {
-                const prodRef = doc(firestore, 'saleableItems', pendingSaleToComplete.cart[0].productId);
-                const prodSnap = await getDoc(prodRef);
-                
-                if (prodSnap.exists()) {
-                    const productData = prodSnap.data();
-                    const startDate = new Date();
-                    let expiryDate = new Date();
-
-                    // Calculate Expiry
-                    if (productData.type === 'Day Pass') expiryDate = addDays(startDate, 1);
-                    else if (productData.type === 'Week Pass') expiryDate = addWeeks(startDate, 1);
-                    else if (productData.type === 'Two Week Pass') expiryDate = addWeeks(startDate, 2);
-                    else if (productData.type === 'Month Pass') expiryDate = addMonths(startDate, 1);
-
-                    // Update Member Document
-                    await updateDoc(doc(firestore, 'members', pendingSaleToComplete.memberId), {
-                        passType: productData.name,
-                        membershipType: productData.type,
-                        passStartDate: startDate.toISOString(),
-                        passExpiryDate: expiryDate.toISOString(),
-                    });
-
-                }
-            }
-
-            toast({ title: 'Payment Complete', description: 'The sale is active and pass assigned.' });
+            toast({ title: 'Payment Complete', description: 'The pending charge has been marked paid and logged.' });
             setPendingSaleToComplete(null);
         } catch (error: any) {
             toast({ variant: 'destructive', title: 'Error', description: error.message });
@@ -299,7 +274,7 @@ export default function SalesPage() {
             <div className="py-4 space-y-4">
                 <div className="bg-slate-50 p-4 rounded-lg flex justify-between items-center border">
                     <span className="font-semibold text-slate-700">Total Due:</span>
-                    <span className="text-2xl font-black text-primary">{pendingSaleToComplete?.amount.toFixed(2)} TND</span>
+                    <span className="text-2xl font-black text-primary">{formatMoney(pendingSaleToComplete?.amount || 0, businessConfig)}</span>
                 </div>
                 <div className="space-y-2">
                     <Label>Payment Method</Label>
@@ -316,7 +291,7 @@ export default function SalesPage() {
                 <Button variant="outline" onClick={() => setPendingSaleToComplete(null)}>Cancel</Button>
                 <Button onClick={handleCompletePendingSale} disabled={isCompleting} className="font-bold">
                     {isCompleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <CheckCircle className="mr-2 h-4 w-4"/>} 
-                    Mark Paid & Activate Pass
+                    Mark Paid &amp; Log Payment
                 </Button>
             </DialogFooter>
         </DialogContent>
@@ -361,7 +336,7 @@ export default function SalesPage() {
                       </Badge>
                     </TableCell>
                     <TableCell>{getDisplayDate(sale.timestamp)}</TableCell>
-                    <TableCell className="text-right font-bold">{sale.amount.toFixed(2)} TND</TableCell>
+                    <TableCell className="text-right font-bold">{formatMoney(sale.amount, businessConfig)}</TableCell>
                     <TableCell className="text-right">
                       <DataTableRowActions
                         onEdit={null}

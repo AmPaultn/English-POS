@@ -6,12 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-import { PlusCircle, FileText, Printer, Copy, CheckCircle, ArrowUpDown, ReceiptText, Mail, AlertCircle, Clock, XCircle, FileCode, Send, ShieldCheck, FileSpreadsheet } from 'lucide-react';
+import { PlusCircle, FileText, Printer, Copy, CheckCircle, ArrowUpDown, ReceiptText, Mail, AlertCircle, Clock, XCircle, FileSpreadsheet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection, query, orderBy, doc, writeBatch, serverTimestamp, deleteDoc, updateDoc, getDoc } from 'firebase/firestore';
-import type { Invoice, Member, Product, Transaction, ElFatooraConfig } from '@/lib/types';
-import { generateTeifXml, downloadXmlString, validateInvoiceForTeif } from '@/lib/fatoora/teif-generator';
+import { collection, query, orderBy, doc, writeBatch, serverTimestamp, deleteDoc, updateDoc } from 'firebase/firestore';
+import type { Invoice, Member, Product, Transaction } from '@/lib/types';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { InvoiceBuilder } from '@/components/invoicing/invoice-builder';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
@@ -23,7 +22,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { DigiGoSignModal } from '@/components/invoicing/digigo-sign-modal';
 
 // Import html2canvas and jsPDF for PDF sending!
 import html2canvas from 'html2canvas';
@@ -32,16 +30,9 @@ import { jsPDF } from 'jspdf';
 // Import the new component!
 import { RSCertificate } from '@/components/invoicing/rs-certificate';
 import { recycleInvoiceNumber } from '@/lib/invoice-helpers';
-import { APP_CONFIG, formatCurrency } from '@/lib/app-config';
+import { formatMoney } from '@/lib/app-config';
+import { useBusinessSettings } from '@/lib/use-business-settings';
 
-/**
- * Tunisian industry standard status badge renderer.
- * French/Tunisian commercial standard:
- *  - "Payée" (Paid / Facture Acquittée)
- *  - "Non payée" (Unpaid / En attente)
- *  - "Non payée (Échue)" (Overdue)
- *  - "Brouillon" (Draft)
- */
 const renderStatusBadge = (invoice: Invoice) => {
     const isPaid = invoice.status === 'paid';
     const isOverdue = !isPaid && (
@@ -54,7 +45,7 @@ const renderStatusBadge = (invoice: Invoice) => {
         return (
             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 font-semibold gap-1 px-2.5 py-0.5 shadow-2xs">
                 <CheckCircle className="h-3 w-3 text-emerald-600" />
-                Payée
+                Paid
             </Badge>
         );
     }
@@ -63,7 +54,7 @@ const renderStatusBadge = (invoice: Invoice) => {
         return (
             <Badge className="bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100 font-semibold gap-1 px-2.5 py-0.5 shadow-2xs">
                 <AlertCircle className="h-3 w-3 text-rose-600" />
-                Non payée (Échue)
+                Overdue
             </Badge>
         );
     }
@@ -71,7 +62,7 @@ const renderStatusBadge = (invoice: Invoice) => {
     if (invoice.status === 'draft') {
         return (
             <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-300 hover:bg-slate-100 font-medium px-2.5 py-0.5">
-                Brouillon
+                Draft
             </Badge>
         );
     }
@@ -79,7 +70,7 @@ const renderStatusBadge = (invoice: Invoice) => {
     return (
         <Badge className="bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 font-semibold gap-1 px-2.5 py-0.5 shadow-2xs">
             <Clock className="h-3 w-3 text-amber-600" />
-            Non payée
+            Unpaid
         </Badge>
     );
 };
@@ -100,6 +91,7 @@ export default function InvoicingPage() {
     const firestore = useFirestore();
     const { user } = useUser();
     const { toast } = useToast();
+    const { config: businessConfig } = useBusinessSettings();
 
     const [dialogMode, setDialogMode] = useState<'create' | 'edit' | 'duplicate'>('create');
     const [isBuilderOpen, setIsBuilderOpen] = useState(false);
@@ -107,7 +99,7 @@ export default function InvoicingPage() {
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [isRSPrintDialogOpen, setIsRSPrintDialogOpen] = useState(false);
     const [isMultiPrintDialogOpen, setIsMultiPrintDialogOpen] = useState(false);
-    const [printLanguage, setPrintLanguage] = useState<'en' | 'fr'>('fr');
+    const [printLanguage, setPrintLanguage] = useState<'en' | 'fr'>('en');
     const [isMarkAsPaidOpen, setIsMarkAsPaidOpen] = useState(false);
     const [isMarkAsUnpaidOpen, setIsMarkAsUnpaidOpen] = useState(false);
     const [isEditPaymentOpen, setIsEditPaymentOpen] = useState(false);
@@ -118,20 +110,6 @@ export default function InvoicingPage() {
     const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
     const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({ column: 'createdAt', direction: 'desc' });
     const [sendingInvoice, setSendingInvoice] = useState<Invoice | null>(null);
-    const [fatooraConfig, setFatooraConfig] = useState<Partial<ElFatooraConfig> | null>(null);
-    const [isDigiGoModalOpen, setIsDigiGoModalOpen] = useState<boolean>(false);
-    const [invoiceToSignDigiGo, setInvoiceToSignDigiGo] = useState<Invoice | null>(null);
-
-    useEffect(() => {
-        if (!firestore) return;
-        getDoc(doc(firestore, 'settings', 'fatoora'))
-            .then((snap) => {
-                if (snap.exists()) {
-                    setFatooraConfig(snap.data() as Partial<ElFatooraConfig>);
-                }
-            })
-            .catch((err) => console.warn('Could not load fatoora config in invoicing:', err));
-    }, [firestore]);
 
     const invoicesQuery = useMemoFirebase(() => firestore && user ? query(collection(firestore, 'invoices'), orderBy('createdAt', 'desc')) : null, [firestore, user]);
     const membersQuery = useMemoFirebase(() => firestore && user ? query(collection(firestore, 'members')) : null, [firestore, user]);
@@ -151,15 +129,14 @@ export default function InvoicingPage() {
         if (customerId === 'walk-in' || invoice?.isGlobalInvoice || (invoice?.saleIds && invoice.saleIds.length > 0)) {
             return {
                 id: 'walk-in',
-                name: 'Clients Divers (Ventes au Comptant)',
+                name: 'Walk-in / General Student',
                 email: '',
-                address: APP_CONFIG.business.address || '',
-                matriculeFiscale: '0000000/P/N/000',
+                address: businessConfig.business.address || '',
             };
         }
         return {
             id: customerId,
-            name: 'Client Divers',
+            name: 'Student / Client',
             email: '',
         };
     };
@@ -559,96 +536,6 @@ export default function InvoicingPage() {
         }
     };
 
-    const handleExportTeifXml = (invoice: Invoice) => {
-        const member = getInvoiceMember(invoice.customerId, invoice);
-        if (!member) {
-            toast({
-                variant: 'destructive',
-                title: 'Client introuvable',
-                description: 'Veuillez associer un client valide avant d\'exporter le TEIF.',
-            });
-            return;
-        }
-
-        try {
-            const validation = validateInvoiceForTeif(invoice, member);
-            if (validation.warnings.length > 0) {
-                toast({
-                    title: 'Information TEIF',
-                    description: validation.warnings[0],
-                });
-            }
-            const xml = generateTeifXml(invoice, member, fatooraConfig || undefined);
-            const fileName = `TEIF_FACT_${invoice.id || 'INVOICE'}.xml`;
-            downloadXmlString(xml, fileName);
-            toast({
-                title: 'XML TEIF Téléchargé',
-                description: `Facture #${invoice.id} exportée au format El Fatoora TEIF v1.8.8.`,
-            });
-        } catch (err: any) {
-            toast({
-                variant: 'destructive',
-                title: 'Erreur d\'export XML',
-                description: err.message || 'Impossible de générer le fichier XML TEIF.',
-            });
-        }
-    };
-
-    const handleSubmitToElFatoora = async (invoice: Invoice) => {
-        const member = membersMap.get(invoice.customerId);
-        if (!member) {
-            toast({
-                variant: 'destructive',
-                title: 'Client introuvable',
-                description: 'Veuillez associer un client valide avant de transmettre la facture.',
-            });
-            return;
-        }
-
-        try {
-            toast({
-                title: 'Transmission en cours...',
-                description: `Envoi de la facture #${invoice.id} à la plateforme El Fatoora (TTN)...`,
-            });
-
-            const res = await fetch('/api/admin/fatoora', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    action: 'submit-teif',
-                    invoice,
-                    member,
-                    config: fatooraConfig,
-                }),
-            });
-
-            const data = await res.json();
-            if (!res.ok || !data.success) {
-                throw new Error(data.error || 'Échec de la transmission à El Fatoora.');
-            }
-
-            if (firestore) {
-                await updateDoc(doc(firestore, 'invoices', invoice.id), {
-                    fatooraStatus: 'submitted',
-                    fatooraSubmissionId: data.submissionId,
-                    fatooraSubmittedAt: data.submittedAt || new Date().toISOString(),
-                    fatooraReference: `TTN-PREPROD-${invoice.id}`,
-                });
-            }
-
-            toast({
-                title: 'Facture Transmise avec Succès',
-                description: data.message || `Facture #${invoice.id} enregistrée sur El Fatoora (TTN).`,
-            });
-        } catch (err: any) {
-            toast({
-                variant: 'destructive',
-                title: 'Échec de Transmission TTN',
-                description: err.message || 'Erreur lors de la communication avec El Fatoora.',
-            });
-        }
-    };
-
     const InvoiceList = ({ invoices, membersMap, sortDescriptor, onSort, selectedRowIds, setSelectedRowIds }: any) => {
         if (!invoices || invoices.length === 0) return <p className='text-muted-foreground text-center py-8'>No invoices.</p>
 
@@ -708,40 +595,10 @@ export default function InvoicingPage() {
                             {invoice.convertedFromQuoteId && (
                                 <div className="mt-0.5">
                                     <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 border-indigo-200 py-0 px-1.5 inline-flex items-center gap-1 font-mono font-medium">
-                                        Devis: {invoice.convertedFromQuoteId}
+                                        Quote: {invoice.convertedFromQuoteId}
                                     </Badge>
                                 </div>
                             )}
-                            {invoice.fatooraStatus && (
-                                <div className="mt-1">
-                                    {invoice.fatooraStatus === 'validated' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 py-0 px-1.5 inline-flex items-center gap-1 font-semibold">
-                                            <ShieldCheck className="h-2.5 w-2.5 text-emerald-600" /> TTN Validé
-                                        </Badge>
-                                    ) : invoice.fatooraStatus === 'submitted' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-300 py-0 px-1.5 inline-flex items-center gap-1 font-medium">
-                                            <Clock className="h-2.5 w-2.5 text-blue-600" /> TTN Transmis
-                                        </Badge>
-                                    ) : invoice.fatooraStatus === 'rejected' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-300 py-0 px-1.5 inline-flex items-center gap-1 font-medium">
-                                            <AlertCircle className="h-2.5 w-2.5 text-rose-600" /> TTN Rejeté
-                                        </Badge>
-                                    ) : null}
-                                </div>
-                            )}
-                            {invoice.digigoStatus === 'signed' ? (
-                                <div className="mt-1">
-                                    <Badge variant="outline" className="text-[10px] bg-cyan-50 text-cyan-800 border-cyan-300 py-0 px-1.5 inline-flex items-center gap-1 font-semibold">
-                                        <ShieldCheck className="h-2.5 w-2.5 text-cyan-600" /> DigiGo Signé
-                                    </Badge>
-                                </div>
-                            ) : invoice.digigoStatus === 'pending' ? (
-                                <div className="mt-1">
-                                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-300 py-0 px-1.5 inline-flex items-center gap-1 font-medium">
-                                        <Clock className="h-2.5 w-2.5 text-amber-600" /> DigiGo En attente
-                                    </Badge>
-                                </div>
-                            ) : null}
                         </TableCell>
                         <TableCell>{getInvoiceMember(invoice.customerId, invoice).name}</TableCell>
                         <TableCell>{renderStatusBadge(invoice)}</TableCell>
@@ -763,8 +620,8 @@ export default function InvoicingPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-right font-bold">
-                            {formatCurrency(invoice.netToPay || invoice.total)}
-                            {invoice.applyRS && <span className="text-xs text-primary block">Net of RS</span>}
+                            {formatMoney(invoice.netToPay || invoice.total, businessConfig)}
+                            {invoice.applyRS && <span className="text-xs text-primary block">Net of Withholding</span>}
                         </TableCell>
                         <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
@@ -812,27 +669,11 @@ export default function InvoicingPage() {
                                             <DropdownMenuItem onSelect={() => handlePrint(invoice)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Print Invoice
                                             </DropdownMenuItem>
-                                            {/* NEW: Action to print RS Certificate */}
                                             {invoice.applyRS && (
                                                 <DropdownMenuItem onSelect={() => handlePrintRS(invoice)}>
-                                                    <ReceiptText className="mr-2 h-4 w-4 text-primary" /> Print RS Certificate
+                                                    <ReceiptText className="mr-2 h-4 w-4 text-primary" /> Print Withholding Certificate
                                                 </DropdownMenuItem>
                                             )}
-                                            {/* El Fatoora / TTN Integration Actions */}
-                                            <DropdownMenuItem onSelect={() => handleExportTeifXml(invoice)}>
-                                                <FileCode className="mr-2 h-4 w-4 text-indigo-600" /> Télécharger TEIF (XML El Fatoora)
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleSubmitToElFatoora(invoice)}>
-                                                <Send className="mr-2 h-4 w-4 text-emerald-600" /> Transmettre à El Fatoora (TTN)
-                                            </DropdownMenuItem>
-                                            {/* TunTrust DigiGo Qualified Electronic Signature */}
-                                            <DropdownMenuItem onSelect={() => {
-                                                setInvoiceToSignDigiGo(invoice);
-                                                setIsDigiGoModalOpen(true);
-                                            }}>
-                                                <ShieldCheck className="mr-2 h-4 w-4 text-cyan-600" />
-                                                {invoice.digigoStatus === 'signed' ? 'Détails Signature DigiGo' : 'Signer avec DigiGo (TunTrust)'}
-                                            </DropdownMenuItem>
 
                                         </>
                                     }
@@ -1069,20 +910,20 @@ export default function InvoicingPage() {
                             payerAddress={getInvoiceMember(selectedInvoice.customerId, selectedInvoice).address || "________________"}
                             payerMatricule={getInvoiceMember(selectedInvoice.customerId, selectedInvoice).matriculeFiscale || "________________"}
                             
-                            payeeName={APP_CONFIG.business.legalName}
-                            payeeAddress={APP_CONFIG.business.address}
-                            payeeMatricule={APP_CONFIG.business.taxId}
+                            payeeName={businessConfig.business.legalName}
+                            payeeAddress={businessConfig.business.address}
+                            payeeMatricule={businessConfig.business.taxId}
                             
                             invoiceNumber={selectedInvoice.id}
                             grossAmount={
                               selectedInvoice.pricesIncludeTax
-                                ? selectedInvoice.total / (1 + (selectedInvoice.taxRate ?? 0.19))
+                                ? selectedInvoice.total / (1 + (selectedInvoice.taxRate ?? businessConfig.tax.defaultRate ?? 0))
                                 : (selectedInvoice.subtotal - (selectedInvoice.discount || 0))
                             }
-                            withholdingRate={selectedInvoice.rsRate || ((APP_CONFIG.tax.withholdingTaxRate || 0.015) * 100)}
+                            withholdingRate={selectedInvoice.rsRate || ((businessConfig.tax.withholdingTaxRate || 0) * 100)}
                             withholdingAmount={selectedInvoice.rsAmount || 0}
                             netAmount={selectedInvoice.netToPay || selectedInvoice.total}
-                            nature="Honoraires / Services"
+                            nature="Tuition / Training Services"
                         />
                     )}
                 </div>
@@ -1122,26 +963,11 @@ export default function InvoicingPage() {
                 <InvoiceDocument 
                     invoice={sendingInvoice} 
                     member={getInvoiceMember(sendingInvoice.customerId, sendingInvoice)} 
-                    lang="fr" 
+                    lang={printLanguage} 
                 />
             </div>
         </div>
     )}
-
-    {/* DigiGo Qualified Electronic Signature Modal */}
-    <DigiGoSignModal
-        isOpen={isDigiGoModalOpen}
-        onClose={() => {
-            setIsDigiGoModalOpen(false);
-            setInvoiceToSignDigiGo(null);
-        }}
-        invoice={invoiceToSignDigiGo}
-        customer={invoiceToSignDigiGo ? getInvoiceMember(invoiceToSignDigiGo.customerId, invoiceToSignDigiGo) : null}
-        onSignedSuccess={() => {
-            setIsDigiGoModalOpen(false);
-            setInvoiceToSignDigiGo(null);
-        }}
-    />
     </>
   );
 }

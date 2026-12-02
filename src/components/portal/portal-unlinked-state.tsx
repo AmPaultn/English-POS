@@ -66,12 +66,14 @@ export function UnlinkedMemberCard({ user }: { user: User }) {
         await updateDoc(doc(firestore, 'members', existingId), {
           authUid: user.uid,
           email: normalizedEmail,
+          role: 'student',
+          studentStatus: 'active',
           ...(cleanName ? { name: cleanName } : {}),
           ...(cleanPhone ? { phone: cleanPhone } : {}),
         });
         toast({
           title: 'Account Linked',
-          description: 'Your existing workspace membership has been linked to your login.',
+          description: 'Your existing student profile has been linked to your login.',
         });
       } else {
         await setDoc(doc(firestore, 'members', user.uid), {
@@ -80,12 +82,14 @@ export function UnlinkedMemberCard({ user }: { user: User }) {
           name: cleanName,
           email: normalizedEmail,
           phone: cleanPhone,
+          role: 'student',
+          studentStatus: 'active',
           loyaltyPoints: 0,
           createdAt: serverTimestamp(),
         });
         toast({
           title: 'Profile Created',
-          description: 'Welcome! Your client portal profile is now ready.',
+          description: 'Welcome! Your student portal profile is now ready.',
         });
       }
     } catch (error: any) {
@@ -111,10 +115,10 @@ export function UnlinkedMemberCard({ user }: { user: User }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-xl">
             <UserPlus className="h-5 w-5 text-primary" />
-            Complete Your Member Profile
+            Complete Your Student Profile
           </CardTitle>
           <CardDescription>
-            We couldn&apos;t find a member record matching <strong>{user.email}</strong>. Enter your phone number to link an existing desk pass or create your profile.
+            We couldn&apos;t find a student profile matching <strong>{user.email}</strong>. Enter your phone number to link an existing enrollment or create your student profile.
           </CardDescription>
         </CardHeader>
         <CardContent>

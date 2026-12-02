@@ -20,7 +20,7 @@ export function useBusinessConfig(): { config: AppConfig; isLoading: boolean } {
       doc(firestore, 'settings', 'business'),
       (snap) => {
         if (snap.exists()) {
-          const data = snap.data();
+          const data = snap.data() as Partial<AppConfig>;
           setConfig({
             business: {
               ...APP_CONFIG.business,
@@ -33,6 +33,13 @@ export function useBusinessConfig(): { config: AppConfig; isLoading: boolean } {
             tax: {
               ...APP_CONFIG.tax,
               ...(data.tax || {}),
+            },
+            academic: {
+              ...APP_CONFIG.academic,
+              ...(data.academic || {}),
+              levels: Array.isArray(data.academic?.levels) && data.academic.levels.length > 0
+                ? data.academic.levels
+                : APP_CONFIG.academic.levels,
             },
           });
         }
