@@ -1,0 +1,17 @@
+[package]
+name = "english-center-pos-linux"
+version = "0.1.0"
+edition = "2021"
+description = "Offline-first native Linux Cashbox POS for English Center Management with SQLite queue and Firebase Firestore sync"
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = "0.29"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+rand = "0.8"
+directories = "5"

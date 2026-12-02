@@ -1,0 +1,86 @@
+name: Build Linux Offline POS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop-pos/**'
+      - '.github/workflows/build-linux-pos.yml'
+      - 'scripts/upload-linux-pos-release.mjs'
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libgl1-mesa-dev \
+            libwayland-dev
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop-pos/target
+          key: ubuntu-22.04-cargo-${{ hashFiles('desktop-pos/Cargo.toml', 'desktop-pos/Cargo.lock') }}
+          restore-keys: |
+            ubuntu-22.04-cargo-
+
+      - name: Run unit tests
+        working-directory: desktop-pos
+        run: cargo test --verbose
+
+      - name: Build release binary
+        working-directory: desktop-pos
+        run: cargo build --release --verbose
+
+      - name: Package Linux release archive
+        working-directory: desktop-pos
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          cp target/release/english-center-pos-linux dist/
+          cp install-prebuilt.sh dist/
+          cp install-linux-mint.sh dist/
+          cp README.md dist/
+          chmod +x dist/english-center-pos-linux dist/install-prebuilt.sh dist/install-linux-mint.sh
+          tar -czf english-center-pos-linux-x86_64.tar.gz -C dist .
+
+      - name: Upload Linux POS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: english-center-pos-linux-x86_64
+          path: desktop-pos/english-center-pos-linux-x86_64.tar.gz
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Publish artifact to Settings (Firebase Storage)
+        env:
+          FB_ADMIN_CLIENT_EMAIL: ${{ secrets.FB_ADMIN_CLIENT_EMAIL }}
+          FB_ADMIN_PRIVATE_KEY: ${{ secrets.FB_ADMIN_PRIVATE_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/upload-linux-pos-release.mjs

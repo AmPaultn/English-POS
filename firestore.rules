@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // 1. Resources: Public Read (so guests can see what rooms exist)
+    match /resources/{resourceId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // 2. Reservations: Public Read & Restricted Public Create
+    match /reservations/{reservationId} {
+      allow read: if true;
+      allow create: if 
+        request.resource.data.status == 'pending' && 
+        request.resource.data.keys().hasAll(['resourceId', 'guestName', 'startTime', 'endTime']);
+      allow update, delete: if request.auth != null;
+    }
+
+    // 3. Products/Passes: Public Read (Needed to calculate quota limits)
+    match /saleableItems/{itemId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // 4. Members: Public Read (Needed to recognize phone numbers)
+    match /members/{memberId} {
+      allow read: if true; 
+      allow write: if request.auth != null;
+    }
+    
+    match /gallery/{imageId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // 5. Settings: Public Read (Needed for public landing page branding and space capacities)
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // 5b. Protected Settings (Email API keys, secrets - Auth Required)
+    match /settings_secure/{settingId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // 5. Protected Collections (Ledgers, Invoices, Transactions)
+    match /transactions/{transactionId} {
+      allow read, write: if request.auth != null;
+    }
+    match /invoiceCounters/{year} {
+      allow read, write: if request.auth != null;
+    }
+    // 6. Staff & Attendance
+    match /staff/{staffId} {
+      allow read, write: if request.auth != null;
+    }
+    match /time_logs/{logId} {
+      allow read, write: if request.auth != null;
+    }
+    match /schedules/{scheduleId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

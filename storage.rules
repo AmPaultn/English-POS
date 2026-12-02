@@ -1,0 +1,34 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Protect the Print Hub bucket
+    match /print-jobs/{fileName} {
+      // Anyone logged in can upload, max size 20MB
+      allow create: if isAuthenticated() && request.resource.size < 20 * 1024 * 1024;
+      
+      // Admins and users need to be able to download/read the file to print it
+      allow read: if true;
+      
+      // Admins (or the system) need to delete the file after printing
+      allow delete: if isAuthenticated(); 
+    }
+    
+    // Admin-only Downloads folder (Linux POS releases & admin installers).
+    // Client SDK access is denied; admins access strictly via authenticated /api/admin/downloads routes,
+    // CI service account, or Firebase Console.
+    match /downloads/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Default fallback for any other assets (like logos or workspace images)
+    match /{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+  }
+}

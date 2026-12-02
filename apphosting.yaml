@@ -1,0 +1,9 @@
+# apphosting.yaml
+# Specifies the configuration for the App Hosting backend.
+
+# The command that starts the server.
+run: npm run start
+
+# The command that builds the app.
+build: npm run build
+
