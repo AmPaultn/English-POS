@@ -80,53 +80,45 @@ export function useUserRole(): {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
 
-  const [role, setRole] = useState<UserRole>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState<Staff | null>(null);
-  const [isRoleLoading, setIsRoleLoading] = useState(true);
+  const [resolvedUid, setResolvedUid] = useState<string | null>(null);
+
+  const syncIsAdmin = Boolean(user && isAdminEmail(user.email));
+  const isRoleLoading = isUserLoading || (Boolean(user) && resolvedUid !== user?.uid);
+  const effectiveTeacher = user && resolvedUid === user.uid ? teacherProfile : null;
 
   useEffect(() => {
     if (isUserLoading) {
-      setIsRoleLoading(true);
       return;
     }
 
     if (!user) {
-      setRole(null);
-      setIsAdmin(false);
       setTeacherProfile(null);
-      setIsRoleLoading(false);
+      setResolvedUid(null);
       return;
     }
 
-    const admin = isAdminEmail(user.email);
-    setIsAdmin(admin);
-
     if (!firestore) {
       setTeacherProfile(null);
-      setRole(admin ? 'admin' : 'student');
-      setIsRoleLoading(false);
+      setResolvedUid(user.uid);
       return;
     }
 
     let cancelled = false;
-    setIsRoleLoading(true);
 
     resolveTeacherForUser(firestore, user)
       .then((matchedTeacher) => {
         if (cancelled) return;
         setTeacherProfile(matchedTeacher);
-        setRole(admin ? 'admin' : matchedTeacher ? 'teacher' : 'student');
       })
       .catch((err) => {
         if (cancelled) return;
         console.warn('Failed to resolve teacher profile:', err);
         setTeacherProfile(null);
-        setRole(admin ? 'admin' : 'student');
       })
       .finally(() => {
         if (!cancelled) {
-          setIsRoleLoading(false);
+          setResolvedUid(user.uid);
         }
       });
 
@@ -135,11 +127,19 @@ export function useUserRole(): {
     };
   }, [user, isUserLoading, firestore]);
 
+  const role: UserRole = !user
+    ? null
+    : syncIsAdmin
+      ? 'admin'
+      : effectiveTeacher
+        ? 'teacher'
+        : 'student';
+
   return {
     role,
-    isAdmin,
-    isTeacher: Boolean(teacherProfile),
-    teacherProfile,
+    isAdmin: syncIsAdmin,
+    isTeacher: Boolean(effectiveTeacher),
+    teacherProfile: effectiveTeacher,
     isRoleLoading,
   };
 }

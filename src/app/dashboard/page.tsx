@@ -270,16 +270,11 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <PageHeader title={`${businessConfig.business.name} — Admin Dashboard`} />
-          <p className="text-sm text-muted-foreground mt-1">
-            {businessConfig.business.country} · Currency: {businessConfig.currency.code} ·{' '}
-            {format(new Date(), 'EEEE, MMM d, yyyy')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        title={`${businessConfig.business.name} — Admin Dashboard`}
+        description={`${businessConfig.business.country} · Currency: ${businessConfig.currency.code} · ${format(new Date(), 'EEEE, MMM d, yyyy')}`}
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button size="sm" asChild>
             <Link href="/students?action=new">
               <UserPlus className="mr-1.5 h-4 w-4" />
@@ -305,7 +300,7 @@ export default function DashboardPage() {
             </Link>
           </Button>
         </div>
-      </div>
+      </PageHeader>
 
       {/* Financial KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
